@@ -1,0 +1,179 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Outfit";
+  src: url("/fonts/outfit.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("/fonts/plus_jakarta_sans.ttf") format("truetype");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --sp-primary: #3e5329;
+  --sp-on-primary: #ffffff;
+  --sp-primary-container: #e1e9d2;
+  --sp-on-primary-container: #1e2b11;
+  --sp-secondary: #56614a;
+  --sp-secondary-container: #e7ebdf;
+  --sp-on-secondary-container: #262e1d;
+  --sp-tertiary: #8c6239;
+  --sp-tertiary-container: #f5e6d4;
+  --sp-on-tertiary-container: #3d250e;
+  --sp-bg: #eeece2;
+  --sp-on-bg: #191c15;
+  --sp-surface: #ffffff;
+  --sp-on-surface: #191c15;
+  --sp-surface-variant: #e2dfd2;
+  --sp-on-surface-variant: #52564a;
+  --sp-outline: #c4bfae;
+  --sp-error: #c93b4e;
+  --sp-error-container: #fbe8eb;
+  --sp-on-error-container: #5f121e;
+}
+
+html.dark {
+  --sp-bg: #0d0e10;
+  --sp-on-bg: #f2f3f5;
+  --sp-surface: #16181c;
+  --sp-on-surface: #f2f3f5;
+  --sp-surface-variant: #21242b;
+  --sp-on-surface-variant: #a2a8b4;
+  --sp-secondary: #a5abb7;
+  --sp-secondary-container: #23262e;
+  --sp-on-secondary-container: #e4e7ee;
+  --sp-outline: #323640;
+  --sp-error: #e56b7a;
+  --sp-error-container: #3d1820;
+  --sp-on-error-container: #ffd6dc;
+}
+
+/* Olive Tone */
+html[data-tone="olive"]:not(.dark) {
+  --sp-primary: #3e5329;
+  --sp-on-primary: #ffffff;
+  --sp-primary-container: #e1e9d2;
+  --sp-on-primary-container: #1e2b11;
+  --sp-secondary: #56614a;
+  --sp-secondary-container: #e7ebdf;
+  --sp-on-secondary-container: #262e1d;
+  --sp-tertiary: #8c6239;
+  --sp-bg: #eeece2;
+  --sp-on-bg: #191c15;
+  --sp-surface: #ffffff;
+  --sp-on-surface: #191c15;
+  --sp-surface-variant: #e2dfd2;
+  --sp-on-surface-variant: #52564a;
+  --sp-outline: #c4bfae;
+}
+html.dark[data-tone="olive"] {
+  --sp-primary: #aec891;
+  --sp-on-primary: #19260c;
+  --sp-primary-container: #2a381d;
+  --sp-on-primary-container: #e0ecd0;
+  --sp-tertiary: #d9b68c;
+}
+
+/* Bronze Tone */
+html[data-tone="bronze"]:not(.dark) {
+  --sp-primary: #7d5128;
+  --sp-on-primary: #ffffff;
+  --sp-primary-container: #f2dfc9;
+  --sp-on-primary-container: #331d08;
+  --sp-secondary: #6b5a49;
+  --sp-secondary-container: #ede6dc;
+  --sp-on-secondary-container: #2c2319;
+  --sp-tertiary: #a37632;
+  --sp-bg: #f1ebe2;
+  --sp-on-bg: #1e1914;
+  --sp-surface: #ffffff;
+  --sp-on-surface: #1e1914;
+  --sp-surface-variant: #e5ddd2;
+  --sp-on-surface-variant: #5b5146;
+  --sp-outline: #cbbcae;
+}
+html.dark[data-tone="bronze"] {
+  --sp-primary: #e2b77e;
+  --sp-on-primary: #2f1b07;
+  --sp-primary-container: #3b2918;
+  --sp-on-primary-container: #f6e4ce;
+  --sp-tertiary: #e9c582;
+}
+
+/* Obsidian Tone */
+html[data-tone="obsidian"]:not(.dark) {
+  --sp-primary: #23262b;
+  --sp-on-primary: #ffffff;
+  --sp-primary-container: #dfe3e9;
+  --sp-on-primary-container: #121417;
+  --sp-secondary: #525862;
+  --sp-secondary-container: #e7e9ed;
+  --sp-on-secondary-container: #1d2025;
+  --sp-tertiary: #465a6e;
+  --sp-bg: #eceef1;
+  --sp-on-bg: #141619;
+  --sp-surface: #ffffff;
+  --sp-on-surface: #141619;
+  --sp-surface-variant: #dfe2e7;
+  --sp-on-surface-variant: #525760;
+  --sp-outline: #c0c5ce;
+}
+html.dark[data-tone="obsidian"] {
+  --sp-primary: #d0d5dd;
+  --sp-on-primary: #121417;
+  --sp-primary-container: #2b2f37;
+  --sp-on-primary-container: #f0f2f6;
+  --sp-tertiary: #9fb7ce;
+}
+
+/* Navy Tone */
+html[data-tone="navy"]:not(.dark) {
+  --sp-primary: #1d4164;
+  --sp-on-primary: #ffffff;
+  --sp-primary-container: #d8e8f7;
+  --sp-on-primary-container: #0e243b;
+  --sp-secondary: #49627a;
+  --sp-secondary-container: #e3ecf5;
+  --sp-on-secondary-container: #1a2a39;
+  --sp-tertiary: #2a6f8e;
+  --sp-bg: #eaf0f6;
+  --sp-on-bg: #121a24;
+  --sp-surface: #ffffff;
+  --sp-on-surface: #121a24;
+  --sp-surface-variant: #dce5ef;
+  --sp-on-surface-variant: #4c5a6a;
+  --sp-outline: #b9c7d6;
+}
+html.dark[data-tone="navy"] {
+  --sp-primary: #88c0ee;
+  --sp-on-primary: #0b2136;
+  --sp-primary-container: #1b2e42;
+  --sp-on-primary-container: #ddeefd;
+  --sp-tertiary: #7bc8e4;
+}
+
+@layer base {
+  body {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--sp-bg);
+    color: var(--sp-on-bg);
+    -webkit-font-smoothing: antialiased;
+    margin: 0;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "Outfit", "Plus Jakarta Sans", sans-serif;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
