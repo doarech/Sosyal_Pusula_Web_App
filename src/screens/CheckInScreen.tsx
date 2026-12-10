@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -58,8 +58,11 @@ export const CheckInScreen: React.FC<CheckInScreenProps> = ({ onBack, onComplete
   const [taskFeedbackOption, setTaskFeedbackOption] = useState<string | null>(null);
   const [taskFeedbackNote, setTaskFeedbackNote] = useState('');
   const [analyzingIdx, setAnalyzingIdx] = useState(0);
+  const hasAutoLoadedRef = useRef(false);
 
   useEffect(() => {
+    if (hasAutoLoadedRef.current) return;
+    hasAutoLoadedRef.current = true;
     loadDynamicQuestions(false);
   }, [loadDynamicQuestions]);
 
@@ -234,7 +237,10 @@ export const CheckInScreen: React.FC<CheckInScreenProps> = ({ onBack, onComplete
             </button>
             <button
               type="button"
-              onClick={() => loadDynamicQuestions(true)}
+              onClick={() => {
+                setStep(0);
+                loadDynamicQuestions(true);
+              }}
               className="flex-1 min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
               style={{ backgroundColor: 'var(--sp-primary)', color: 'var(--sp-on-primary)' }}
             >
@@ -290,7 +296,7 @@ export const CheckInScreen: React.FC<CheckInScreenProps> = ({ onBack, onComplete
             </button>
           </div>
 
-          <h2 className="text-lg sm:text-xl font-bold font-display leading-snug" style={{ color: 'var(--sp-on-surface)' }}>
+          <h2 className="text-lg sm:text-xl font-semibold font-display leading-snug" style={{ color: 'var(--sp-on-surface)' }}>
             {currentQuestion.text}
           </h2>
 

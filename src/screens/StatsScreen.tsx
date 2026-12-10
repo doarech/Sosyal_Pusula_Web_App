@@ -11,6 +11,7 @@ import {
   SurveyAnalyticsCard,
   TaskCompletionOverviewCard,
 } from '../components/Charts';
+import { PersonalLearningCard } from '../components/PersonalLearningCard';
 import { useCompass } from '../data/compassStore';
 import { getScoreColor, SCREEN_TIME_COLOR } from '../theme/brandTones';
 import {
@@ -26,7 +27,14 @@ interface StatsScreenProps {
 }
 
 export const StatsScreen: React.FC<StatsScreenProps> = ({ onStartCheckIn }) => {
-  const { allCheckIns, allWeeklyPlans, allWeeklyTasks, allReviews } = useCompass();
+  const {
+    allCheckIns,
+    allWeeklyPlans,
+    allWeeklyTasks,
+    allReviews,
+    userLearningModel,
+    aiLearnedProfile,
+  } = useCompass();
 
   const [timeframe, setTimeframe] = useState<StatsTimeframeKey>('FOUR_WEEKS');
   const [activeTab, setActiveTab] = useState<StatsTabKey>('OVERVIEW');
@@ -207,6 +215,8 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({ onStartCheckIn }) => {
               <LevelDistributionCard buckets={snapshot.levelDistribution} />
             </div>
           </div>
+
+          <PersonalLearningCard model={userLearningModel} aiLearnedProfile={aiLearnedProfile} />
         </div>
       )}
 

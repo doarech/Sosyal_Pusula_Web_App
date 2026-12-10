@@ -40,9 +40,21 @@ export class QuestionHistoryTracker {
     }
   }
 
+  getAllQuestions(): string[] {
+    return [...this.history];
+  }
+
   getRecentQuestions(limit = 25): string[] {
     if (limit <= 0) return [];
     return this.history.slice(-limit).reverse();
+  }
+
+  replaceAll(questions: string[]) {
+    this.history = questions
+      .map((item) => String(item ?? '').trim())
+      .filter(Boolean)
+      .slice(-MAX_HISTORY_SIZE);
+    this.save();
   }
 
   recordQuestions(questions: string[]) {

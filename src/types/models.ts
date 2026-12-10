@@ -112,3 +112,14 @@ export interface WeeklyReviewEntity {
   isDemo?: boolean;
   createdAt: number;
 }
+
+export interface AiLearnedProfile {
+  personaSummary: string;
+  preferredRhythm: string;
+  adaptationRule: string;
+  effectiveStrategies: string[];
+  watchouts: string[];
+  updatedAtMs: number;
+  dataPointsUsed: number;
+}
+

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { AlertCircle, CalendarCheck2, Check, Loader2, Sparkles, X } from 'lucide-react';
+import { AlertCircle, CalendarCheck2, CalendarPlus, Check, Loader2, Sparkles, X } from 'lucide-react';
 import { WeeklyTaskCard } from '../components/WeeklyTaskCard';
 import { useCompass } from '../data/compassStore';
+import { downloadIcsFile, generateWeeklyPlanIcs } from '../utils/reminderCalendar';
 
 interface WeeklyPlanScreenProps {
   onStartCheckIn: () => void;
@@ -50,6 +51,7 @@ export const WeeklyPlanScreen: React.FC<WeeklyPlanScreenProps> = ({ onStartCheck
   const [challengeReasons, setChallengeReasons] = useState<string[]>([]);
   const [preferredCategory, setPreferredCategory] = useState<string | null>('Dengeli Karışım');
   const [optionalNote, setOptionalNote] = useState('');
+  const [calendarSavedNote, setCalendarSavedNote] = useState(false);
 
   if (!activeWeeklyPlan) {
     return (
@@ -217,6 +219,31 @@ export const WeeklyPlanScreen: React.FC<WeeklyPlanScreenProps> = ({ onStartCheck
             >
               <Check className="w-4 h-4 shrink-0" />
               <span>Planı Bitir</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const ics = generateWeeklyPlanIcs({
+                  plan: activeWeeklyPlan,
+                  tasks,
+                  timeStr: '20:00',
+                });
+                downloadIcsFile(`sosyal-pusula-plan-${activeWeeklyPlan.weekString}.ics`, ics);
+                setCalendarSavedNote(true);
+                setTimeout(() => setCalendarSavedNote(false), 3500);
+              }}
+              className="w-full min-h-[42px] px-4 py-2 rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer hover:opacity-85"
+              style={{
+                backgroundColor: 'var(--sp-surface)',
+                borderColor: 'var(--sp-outline)',
+                color: 'var(--sp-on-surface)',
+              }}
+            >
+              <CalendarPlus className="w-4 h-4 shrink-0" />
+              <span>
+                {calendarSavedNote ? 'Takvim Dosyası (.ics) İndirildi' : 'Planı Takvime Aktar (.ics)'}
+              </span>
             </button>
           </section>
         </div>

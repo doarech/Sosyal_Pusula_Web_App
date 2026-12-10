@@ -3,29 +3,41 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Cloud,
   History,
+  LogIn,
+  LogOut,
   Moon,
   Quote,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
   Sun,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
 import { useCompass } from '../data/compassStore';
 import { BRAND_TONES, SCREEN_TIME_COLOR } from '../theme/brandTones';
 
 interface SettingsScreenProps {
   onBack: () => void;
+  onOpenAuth: (mode?: 'login' | 'register') => void;
   onOpenHistory: () => void;
   onOpenDigitalBalance: () => void;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onBack,
+  onOpenAuth,
   onOpenHistory,
   onOpenDigitalBalance,
 }) => {
   const {
+    accountUser,
+    isCloudSyncing,
+    cloudSyncError,
+    refreshCloudData,
+    logoutAccount,
     brandTone,
     setBrandTone,
     isDarkTheme,
@@ -60,6 +72,87 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           Ayarlar & Tercihler
         </h1>
       </div>
+
+      {/* Account & Cloud Sync */}
+      <section
+        className="rounded-[24px] p-5 border space-y-4"
+        style={{ backgroundColor: 'var(--sp-surface)', borderColor: 'var(--sp-outline)' }}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: 'var(--sp-primary-container)' }}
+            >
+              {accountUser ? (
+                <UserCheck className="w-5 h-5" style={{ color: 'var(--sp-primary)' }} />
+              ) : (
+                <Cloud className="w-5 h-5" style={{ color: 'var(--sp-primary)' }} />
+              )}
+            </div>
+            <div>
+              <h2 className="text-base font-bold font-display" style={{ color: 'var(--sp-on-surface)' }}>
+                Hesap & Yedekleme (İsteğe Bağlı)
+              </h2>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                {accountUser
+                  ? `@${accountUser.username} hesabıyla oturum açık · Verilerin bulutta yedekleniyor`
+                  : 'Hesap açmadan da tüm özellikleri kullanabilirsin; dilersen verilerini başka cihazlara aktarmak için giriş yapabilirsin'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {cloudSyncError && (
+          <p className="text-xs font-medium" style={{ color: 'var(--sp-error)' }}>
+            {cloudSyncError}
+          </p>
+        )}
+
+        {accountUser ? (
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => void refreshCloudData()}
+              disabled={isCloudSyncing}
+              className="min-h-[42px] px-4 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer hover:opacity-85 disabled:opacity-50"
+              style={{ borderColor: 'var(--sp-outline)', color: 'var(--sp-on-surface)' }}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
+              <span>{isCloudSyncing ? 'Senkronize Ediliyor...' : 'Buluttan Yenile'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void logoutAccount()}
+              className="min-h-[42px] px-4 rounded-xl border text-xs font-bold inline-flex items-center gap-2 cursor-pointer hover:opacity-85"
+              style={{ borderColor: 'var(--sp-error)', color: 'var(--sp-error)' }}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Çıkış Yap</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenAuth('login')}
+              className="min-h-[40px] px-4 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer hover:opacity-85"
+              style={{ borderColor: 'var(--sp-outline)', color: 'var(--sp-on-surface)' }}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Giriş Yap</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenAuth('register')}
+              className="min-h-[40px] px-4 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer hover:opacity-85"
+              style={{ borderColor: 'var(--sp-outline)', color: 'var(--sp-on-surface-variant)' }}
+            >
+              <span>Yeni Hesap Oluştur</span>
+            </button>
+          </div>
+        )}
+      </section>
 
       {/* Brand Tone selector */}
       <section
@@ -301,12 +394,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <div className="flex items-center gap-2.5">
           <ShieldCheck className="w-5 h-5 shrink-0" style={{ color: 'var(--sp-primary)' }} />
           <h2 className="text-base font-bold font-display" style={{ color: 'var(--sp-on-surface)' }}>
-            Cihaz İçi Gizlilik
+            {accountUser ? 'Hesap Gizliliği & Veri Yönetimi' : 'Cihaz İçi Gizlilik'}
           </h2>
         </div>
         <p className="text-xs leading-relaxed" style={{ color: 'var(--sp-on-surface-variant)' }}>
-          Tüm ölçüm skorların, haftalık planların ve kişisel notların yalnızca bu tarayıcıda yerel
-          olarak saklanır. İstediğin zaman tüm verileri tek tıkla silebilirsin.
+          {accountUser
+            ? 'Tüm ölçüm skorların, haftalık planların ve notların yalnızca kendi hesabına özel olarak güvenle saklanır. Başka bir kullanıcı verilerine erişemez.'
+            : 'Misafir modunda ölçüm skorların, haftalık planların ve notların yalnızca bu tarayıcıda yerel olarak saklanır. Başka cihazlardan erişmek için yukarıdan hesap oluşturabilirsin.'}
         </p>
         <button
           type="button"

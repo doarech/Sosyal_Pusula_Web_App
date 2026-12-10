@@ -1,0 +1,320 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasParentAccount(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) ||
+        existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Validation Blueprints
+    function isValidLearnedProfile(lp) {
+      return lp is map &&
+        lp.keys().hasAll([
+          'personaSummary', 'preferredRhythm', 'adaptationRule',
+          'effectiveStrategies', 'watchouts', 'updatedAtMs', 'dataPointsUsed'
+        ]) &&
+        lp.keys().hasOnly([
+          'personaSummary', 'preferredRhythm', 'adaptationRule',
+          'effectiveStrategies', 'watchouts', 'updatedAtMs', 'dataPointsUsed'
+        ]) &&
+        lp.personaSummary is string && lp.personaSummary.size() <= 1200 &&
+        lp.preferredRhythm is string && lp.preferredRhythm.size() <= 400 &&
+        lp.adaptationRule is string && lp.adaptationRule.size() <= 600 &&
+        lp.effectiveStrategies is list && lp.effectiveStrategies.size() <= 6 &&
+        (lp.effectiveStrategies.size() == 0 || lp.effectiveStrategies[0] is string) &&
+        lp.watchouts is list && lp.watchouts.size() <= 6 &&
+        (lp.watchouts.size() == 0 || lp.watchouts[0] is string) &&
+        lp.updatedAtMs is number && lp.updatedAtMs >= 0 &&
+        lp.dataPointsUsed is int && lp.dataPointsUsed >= 0;
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'username', 'brandTone', 'isDarkTheme',
+          'showMotivationCard', 'hasScreenTrackingEnabled',
+          'trackedScreenHours', 'nextId', 'askedQuestions',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'username', 'brandTone', 'isDarkTheme',
+          'showMotivationCard', 'hasScreenTrackingEnabled',
+          'trackedScreenHours', 'nextId', 'askedQuestions',
+          'learnedProfile', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId && data.uid == request.auth.uid &&
+        data.username is string && data.username.size() >= 3 && data.username.size() <= 32 &&
+        data.brandTone in ['olive', 'bronze', 'obsidian', 'navy'] &&
+        data.isDarkTheme is bool &&
+        data.showMotivationCard is bool &&
+        data.hasScreenTrackingEnabled is bool &&
+        data.trackedScreenHours is number && data.trackedScreenHours >= 0 && data.trackedScreenHours <= 24 &&
+        data.nextId is int && data.nextId >= 1 &&
+        data.askedQuestions is list && data.askedQuestions.size() <= 40 &&
+        (data.askedQuestions.size() == 0 || data.askedQuestions[0] is string) &&
+        (!('learnedProfile' in data) || isValidLearnedProfile(data.learnedProfile)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCheckIn(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'weekString', 'timestamp', 'score',
+          'screenHours', 'aiSummary', 'levelLabel',
+          'motivationQuote', 'motivationAuthor', 'isDemo', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'weekString', 'timestamp', 'score',
+          'screenHours', 'aiSummary', 'levelLabel',
+          'motivationQuote', 'motivationAuthor', 'isDemo', 'createdAt'
+        ]) &&
+        data.id is int && data.id >= 1 &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.weekString is string && data.weekString.size() >= 1 && data.weekString.size() <= 32 &&
+        data.timestamp is number && data.timestamp >= 0 &&
+        data.score is int && data.score >= 0 && data.score <= 100 &&
+        data.screenHours is number && data.screenHours >= 0 && data.screenHours <= 24 &&
+        data.aiSummary is string && data.aiSummary.size() >= 1 && data.aiSummary.size() <= 2000 &&
+        data.levelLabel is string && data.levelLabel.size() >= 1 && data.levelLabel.size() <= 80 &&
+        data.motivationQuote is string && data.motivationQuote.size() >= 1 && data.motivationQuote.size() <= 800 &&
+        data.motivationAuthor is string && data.motivationAuthor.size() >= 1 && data.motivationAuthor.size() <= 160 &&
+        data.isDemo is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDailyTask(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'checkInId', 'title', 'category',
+          'isCompleted', 'dateString', 'userReflection', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'checkInId', 'title', 'category',
+          'isCompleted', 'dateString', 'userReflection', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int && data.id >= 1 &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.checkInId is int && data.checkInId >= 1 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 500 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
+        data.isCompleted is bool &&
+        data.dateString is string && data.dateString.size() >= 1 && data.dateString.size() <= 32 &&
+        data.userReflection is string && data.userReflection.size() <= 1500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyPlan(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'weekString', 'startDate', 'endDate',
+          'mainGoal', 'focusArea', 'status', 'isDemo', 'createdAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'weekString', 'startDate', 'endDate',
+          'mainGoal', 'focusArea', 'status', 'isDemo', 'createdAtMs',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int && data.id >= 1 &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.weekString is string && data.weekString.size() >= 1 && data.weekString.size() <= 32 &&
+        data.startDate is number && data.startDate >= 0 &&
+        data.endDate is number && data.endDate >= data.startDate &&
+        data.mainGoal is string && data.mainGoal.size() >= 1 && data.mainGoal.size() <= 1000 &&
+        data.focusArea is string && data.focusArea.size() >= 1 && data.focusArea.size() <= 100 &&
+        data.status in ['ACTIVE', 'COMPLETED'] &&
+        data.isDemo is bool &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyTask(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'planId', 'dayNumber', 'dayLabel',
+          'title', 'description', 'category', 'isCompleted',
+          'completedAt', 'userReflection', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'planId', 'dayNumber', 'dayLabel',
+          'title', 'description', 'category', 'isCompleted',
+          'completedAt', 'userReflection', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is int && data.id >= 1 &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.planId is int && data.planId >= 1 &&
+        data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 7 &&
+        data.dayLabel is string && data.dayLabel.size() >= 1 && data.dayLabel.size() <= 120 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 500 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 1200 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 64 &&
+        data.isCompleted is bool &&
+        (data.completedAt == null || (data.completedAt is number && data.completedAt >= 0)) &&
+        data.userReflection is string && data.userReflection.size() <= 1500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyReview(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'planId', 'weekString', 'emotionalRating',
+          'helpfulTasksSummary', 'challengingTasksSummary', 'challengeReasons',
+          'socialChangeLabel', 'socialChangeNote', 'nextWeekGoal',
+          'aiReviewSummary', 'isDemo', 'createdAtMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'planId', 'weekString', 'emotionalRating',
+          'helpfulTasksSummary', 'challengingTasksSummary', 'challengeReasons',
+          'socialChangeLabel', 'socialChangeNote', 'nextWeekGoal',
+          'aiReviewSummary', 'isDemo', 'createdAtMs', 'createdAt'
+        ]) &&
+        data.id is int && data.id >= 1 &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.planId is int && data.planId >= 1 &&
+        data.weekString is string && data.weekString.size() >= 1 && data.weekString.size() <= 32 &&
+        data.emotionalRating is int && data.emotionalRating >= 1 && data.emotionalRating <= 5 &&
+        data.helpfulTasksSummary is string && data.helpfulTasksSummary.size() <= 1000 &&
+        data.challengingTasksSummary is string && data.challengingTasksSummary.size() <= 1000 &&
+        data.challengeReasons is string && data.challengeReasons.size() <= 500 &&
+        data.socialChangeLabel is string && data.socialChangeLabel.size() <= 200 &&
+        data.socialChangeNote is string && data.socialChangeNote.size() <= 1500 &&
+        data.nextWeekGoal is string && data.nextWeekGoal.size() <= 1500 &&
+        data.aiReviewSummary is string && data.aiReviewSummary.size() <= 1500 &&
+        data.isDemo is bool &&
+        data.createdAtMs is number && data.createdAtMs >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'brandTone', 'isDarkTheme', 'showMotivationCard',
+          'hasScreenTrackingEnabled', 'trackedScreenHours',
+          'nextId', 'askedQuestions', 'learnedProfile', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /checkIns/{checkInId} {
+        allow get: if isValidId(userId) && isValidId(checkInId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(checkInId) && isOwner(userId) &&
+          isValidCheckIn(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          hasParentAccount(userId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(checkInId) && isOwner(userId);
+      }
+
+      match /dailyTasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(taskId) && isOwner(userId) &&
+          isValidDailyTask(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasParentAccount(userId);
+        allow update: if isValidId(userId) && isValidId(taskId) && isOwner(userId) &&
+          isValidDailyTask(incoming(), userId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().checkInId == existing().checkInId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'isCompleted', 'userReflection', 'updatedAt'
+          ]) &&
+          hasParentAccount(userId);
+        allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+      }
+
+      match /weeklyPlans/{planId} {
+        allow get: if isValidId(userId) && isValidId(planId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(planId) && isOwner(userId) &&
+          isValidWeeklyPlan(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasParentAccount(userId);
+        allow update: if isValidId(userId) && isValidId(planId) && isOwner(userId) &&
+          isValidWeeklyPlan(incoming(), userId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdAtMs == existing().createdAtMs &&
+          incoming().updatedAt == request.time &&
+          existing().status == 'ACTIVE' &&
+          incoming().status == 'COMPLETED' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+          hasParentAccount(userId);
+        allow delete: if isValidId(userId) && isValidId(planId) && isOwner(userId);
+      }
+
+      match /weeklyTasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(taskId) && isOwner(userId) &&
+          isValidWeeklyTask(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          hasParentAccount(userId);
+        allow update: if isValidId(userId) && isValidId(taskId) && isOwner(userId) &&
+          isValidWeeklyTask(incoming(), userId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().planId == existing().planId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'isCompleted', 'completedAt', 'userReflection', 'updatedAt'
+          ]) &&
+          hasParentAccount(userId);
+        allow delete: if isValidId(userId) && isValidId(taskId) && isOwner(userId);
+      }
+
+      match /weeklyReviews/{reviewId} {
+        allow get: if isValidId(userId) && isValidId(reviewId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(reviewId) && isOwner(userId) &&
+          isValidWeeklyReview(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          hasParentAccount(userId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(reviewId) && isOwner(userId);
+      }
+    }
+  }
+}

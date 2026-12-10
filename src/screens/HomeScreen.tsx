@@ -4,13 +4,16 @@ import {
   CalendarCheck2,
   CheckCircle2,
   Compass,
+  Loader2,
   Quote,
   Settings,
   Smartphone,
   Sparkles,
+  UserCheck,
 } from 'lucide-react';
 import { LonelinessScaleBar } from '../components/LonelinessScaleBar';
 import { ProfessionalSupportCard } from '../components/ProfessionalSupportCard';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { ScoreRing } from '../components/ScoreRing';
 import { WeeklyTaskCard } from '../components/WeeklyTaskCard';
 import { useCompass } from '../data/compassStore';
@@ -32,6 +35,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenScreen,
 }) => {
   const {
+    accountUser,
+    isCloudSyncing,
     latestCheckIn,
     activeWeeklyPlan,
     getWeeklyTasks,
@@ -76,21 +81,56 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onOpenScreen('settings')}
-          className="min-w-[44px] min-h-[44px] px-3 rounded-2xl border flex items-center gap-2 text-xs font-semibold cursor-pointer transition-colors hover:opacity-85 shrink-0"
+        <div className="flex items-center gap-2 shrink-0">
+          {accountUser && (
+            <button
+              type="button"
+              onClick={() => onOpenScreen('settings')}
+              className="md:hidden min-h-[44px] px-3 rounded-2xl border flex items-center gap-1.5 text-xs font-semibold cursor-pointer hover:opacity-85"
+              style={{
+                backgroundColor: 'var(--sp-surface)',
+                borderColor: 'var(--sp-outline)',
+                color: 'var(--sp-primary)',
+              }}
+              aria-label="Hesap ayarları"
+            >
+              <UserCheck className="w-4 h-4 shrink-0" />
+              <span className="max-w-[90px] truncate">@{accountUser.username}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onOpenScreen('settings')}
+            className="min-w-[44px] min-h-[44px] px-3 rounded-2xl border flex items-center gap-2 text-xs font-semibold cursor-pointer transition-colors hover:opacity-85 shrink-0"
+            style={{
+              backgroundColor: 'var(--sp-surface)',
+              borderColor: 'var(--sp-outline)',
+              color: 'var(--sp-on-surface)',
+            }}
+            aria-label="Ayarlar"
+          >
+            <Settings className="w-4 h-4" />
+            <span className="hidden sm:inline">Ayarlar</span>
+          </button>
+        </div>
+      </header>
+
+      {isCloudSyncing && (
+        <div
+          className="rounded-2xl px-4 py-3 border flex items-center gap-2.5 text-xs font-medium"
           style={{
             backgroundColor: 'var(--sp-surface)',
             borderColor: 'var(--sp-outline)',
-            color: 'var(--sp-on-surface)',
+            color: 'var(--sp-on-surface-variant)',
           }}
-          aria-label="Ayarlar"
         >
-          <Settings className="w-4 h-4" />
-          <span className="hidden sm:inline">Ayarlar</span>
-        </button>
-      </header>
+          <Loader2 className="w-4 h-4 animate-spin shrink-0" style={{ color: 'var(--sp-primary)' }} />
+          <span>Hesap verilerin buluttan yükleniyor...</span>
+        </div>
+      )}
+
+      <PWAInstallButton variant="home-banner" />
 
       {!latestCheckIn ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
-import { BarChart3, CalendarCheck2, Home } from 'lucide-react';
+import { BarChart3, CalendarCheck2, Home, LogIn, UserCheck } from 'lucide-react';
+import { AuthModal } from './components/AuthModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineBanner } from './components/OfflineBanner';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { CompassProvider, useCompass } from './data/compassStore';
 import { CheckInScreen } from './screens/CheckInScreen';
 import { DigitalBalanceScreen } from './screens/DigitalBalanceScreen';
@@ -29,10 +33,17 @@ const TOP_TABS: { key: TopTabKey; label: string; icon: React.ComponentType<{ cla
 ];
 
 const AppShell: React.FC = () => {
-  const { brandTone } = useCompass();
+  const { brandTone, accountUser } = useCompass();
   const [currentScreen, setCurrentScreen] = useState<ScreenKey>('home');
   const [returnScreen, setReturnScreen] = useState<ScreenKey>('home');
   const [selectedCheckInId, setSelectedCheckInId] = useState<number | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
+
+  const openAuthModal = (mode: 'login' | 'register' = 'login') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  };
 
   const isTopTab =
     currentScreen === 'home' ||
@@ -93,6 +104,43 @@ const AppShell: React.FC = () => {
                   </button>
                 );
               })}
+
+              <PWAInstallButton variant="compact" />
+
+              <div className="h-5 w-px mx-1" style={{ backgroundColor: 'var(--sp-outline)' }} />
+
+              {accountUser ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReturnScreen(currentScreen);
+                    setCurrentScreen('settings');
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:opacity-85"
+                  style={{
+                    backgroundColor: 'var(--sp-surface)',
+                    borderColor: 'var(--sp-outline)',
+                    color: 'var(--sp-primary)',
+                  }}
+                >
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="max-w-[120px] truncate">@{accountUser.username}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer hover:opacity-85"
+                  style={{
+                    backgroundColor: 'transparent',
+                    borderColor: 'var(--sp-outline)',
+                    color: 'var(--sp-on-surface-variant)',
+                  }}
+                >
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>Giriş Yap</span>
+                </button>
+              )}
             </div>
           </div>
         </nav>
@@ -143,6 +191,7 @@ const AppShell: React.FC = () => {
         {currentScreen === 'settings' && (
           <SettingsScreen
             onBack={() => setCurrentScreen('home')}
+            onOpenAuth={openAuthModal}
             onOpenHistory={() => {
               setReturnScreen('settings');
               setCurrentScreen('history');
@@ -208,15 +257,23 @@ const AppShell: React.FC = () => {
           </div>
         </nav>
       )}
+      <OfflineBanner />
+      <AuthModal
+        isOpen={authModalOpen}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
+      />
     </div>
   );
 };
 
 export function App() {
   return (
-    <CompassProvider>
-      <AppShell />
-    </CompassProvider>
+    <ErrorBoundary>
+      <CompassProvider>
+        <AppShell />
+      </CompassProvider>
+    </ErrorBoundary>
   );
 }
 

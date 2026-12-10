@@ -1,0 +1,293 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account profile, preferences, and synced assessment metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID of the account owner."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "description": "Display username chosen by the user."
+        },
+        "brandTone": {
+          "type": "string",
+          "enum": ["olive", "bronze", "obsidian", "navy"],
+          "description": "Selected visual brand palette."
+        },
+        "isDarkTheme": {
+          "type": "boolean",
+          "description": "Whether dark mode is preferred."
+        },
+        "showMotivationCard": {
+          "type": "boolean",
+          "description": "Whether the inspiration card is displayed on Home."
+        },
+        "hasScreenTrackingEnabled": {
+          "type": "boolean",
+          "description": "Whether default screen-time calibration is enabled."
+        },
+        "trackedScreenHours": {
+          "type": "number",
+          "description": "Calibrated daily average screen hours (0-24)."
+        },
+        "nextId": {
+          "type": "integer",
+          "description": "Monotonic numeric ID counter for user records."
+        },
+        "askedQuestions": {
+          "type": "array",
+          "description": "Bounded history of up to 40 recently asked question texts."
+        },
+        "learnedProfile": {
+          "type": "object",
+          "description": "Optional AI-synthesized personal learning memory (personaSummary, preferredRhythm, adaptationRule, effectiveStrategies, watchouts, updatedAtMs, dataPointsUsed)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "brandTone",
+        "isDarkTheme",
+        "showMotivationCard",
+        "hasScreenTrackingEnabled",
+        "trackedScreenHours",
+        "nextId",
+        "askedQuestions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CheckInRecord": {
+      "title": "CheckInRecord",
+      "description": "Weekly AI loneliness check-in evaluation result belonging to a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "weekString": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "timestamp": { "type": "number" },
+        "score": { "type": "integer" },
+        "screenHours": { "type": "number" },
+        "aiSummary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "levelLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "motivationQuote": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "motivationAuthor": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "weekString",
+        "timestamp",
+        "score",
+        "screenHours",
+        "aiSummary",
+        "levelLabel",
+        "motivationQuote",
+        "motivationAuthor",
+        "isDemo",
+        "createdAt"
+      ]
+    },
+    "DailyTaskRecord": {
+      "title": "DailyTaskRecord",
+      "description": "AI-generated daily micro-step linked to a check-in.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checkInId": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "isCompleted": { "type": "boolean" },
+        "dateString": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "userReflection": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "checkInId",
+        "title",
+        "category",
+        "isCompleted",
+        "dateString",
+        "userReflection",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeeklyPlanRecord": {
+      "title": "WeeklyPlanRecord",
+      "description": "7-day personalized social wellness plan for a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "weekString": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "startDate": { "type": "number" },
+        "endDate": { "type": "number" },
+        "mainGoal": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "focusArea": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED"] },
+        "isDemo": { "type": "boolean" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "weekString",
+        "startDate",
+        "endDate",
+        "mainGoal",
+        "focusArea",
+        "status",
+        "isDemo",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeeklyTaskRecord": {
+      "title": "WeeklyTaskRecord",
+      "description": "Individual day task inside a 7-day weekly plan.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": { "type": "integer" },
+        "dayNumber": { "type": "integer" },
+        "dayLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "isCompleted": { "type": "boolean" },
+        "completedAt": { "type": "number" },
+        "userReflection": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "planId",
+        "dayNumber",
+        "dayLabel",
+        "title",
+        "description",
+        "category",
+        "isCompleted",
+        "userReflection",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeeklyReviewRecord": {
+      "title": "WeeklyReviewRecord",
+      "description": "End-of-week task reflection and difficulty survey record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": { "type": "integer" },
+        "weekString": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "emotionalRating": { "type": "integer" },
+        "helpfulTasksSummary": { "type": "string", "maxLength": 1000 },
+        "challengingTasksSummary": { "type": "string", "maxLength": 1000 },
+        "challengeReasons": { "type": "string", "maxLength": 500 },
+        "socialChangeLabel": { "type": "string", "maxLength": 200 },
+        "socialChangeNote": { "type": "string", "maxLength": 1500 },
+        "nextWeekGoal": { "type": "string", "maxLength": 1500 },
+        "aiReviewSummary": { "type": "string", "maxLength": 1500 },
+        "isDemo": { "type": "boolean" },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "planId",
+        "weekString",
+        "emotionalRating",
+        "helpfulTasksSummary",
+        "challengingTasksSummary",
+        "challengeReasons",
+        "socialChangeLabel",
+        "socialChangeNote",
+        "nextWeekGoal",
+        "aiReviewSummary",
+        "isDemo",
+        "createdAtMs",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Owner-only user account profile, theme/screen preferences, and ID counter."
+    },
+    "/users/{userId}/checkIns/{checkInId}": {
+      "schema": { "$ref": "#/entities/CheckInRecord" },
+      "description": "Owner-only check-in results."
+    },
+    "/users/{userId}/dailyTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/DailyTaskRecord" },
+      "description": "Owner-only daily tasks linked to check-ins."
+    },
+    "/users/{userId}/weeklyPlans/{planId}": {
+      "schema": { "$ref": "#/entities/WeeklyPlanRecord" },
+      "description": "Owner-only 7-day weekly plans."
+    },
+    "/users/{userId}/weeklyTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/WeeklyTaskRecord" },
+      "description": "Owner-only tasks inside weekly plans."
+    },
+    "/users/{userId}/weeklyReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/WeeklyReviewRecord" },
+      "description": "Owner-only weekly plan reflection surveys."
+    }
+  }
+}

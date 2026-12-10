@@ -5,12 +5,23 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
 import type {
   AiAnalysisResult,
+  AiLearnedProfile,
   DynamicQuestion,
   GeneratedTask,
   GeneratedWeeklyPlan,
   GeneratedWeeklyTask,
   QuestionResponse,
 } from './src/types/models.ts';
+import {
+  calibrateAiScore,
+  computeObjectiveLikertSummary,
+  getLevelLabelForScore,
+} from './src/utils/scoreCalibration.ts';
+import {
+  analyzePlanTaskNovelty,
+  type TaskSummaryLike,
+} from './src/utils/taskNovelty.ts';
+import { sanitizeAiLearnedProfile } from './src/utils/userLearningProfile.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -164,6 +175,77 @@ function isDuplicateOrTooSimilar(candidate: string, existing: string[]): boolean
   }
   return false;
 }
+
+function parseRecentCompletedTasks(raw: unknown): TaskSummaryLike[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item: any) => ({
+      title: String(item?.title ?? '').trim().slice(0, 180),
+      category: String(item?.category ?? '').trim().slice(0, 48),
+    }))
+    .filter((t) => t.title.length > 0)
+    .slice(0, 25);
+}
+
+function buildCompletedTaskNoveltySection(
+  completedHistory: TaskSummaryLike[],
+  extraRepeatedTitles: string[]
+): string {
+  const parts: string[] = [];
+
+  if (completedHistory.length > 0) {
+    parts.push(
+      `TEKRAR ÖNLEME VE YENİLİK KURALI (ÇOK ÖNEMLİ): Kullanıcının önceki haftalarda zaten tamamladığı aşağıdaki görevlerin birebir aynısını veya ufak kelime değişiklikleriyle çok benzer türevlerini — kullanıcının güncel notu veya durumu bunu gerçekten zorunlu kılmadığı sürece — yeni haftada TEKRAR VERME (benzer görevleri en aza indir). Bunun yerine aynı hedefi destekleyen taze, farklı ve yaratıcı mikro-adımlar öner:\n${completedHistory
+        .map((t) => `- ${t.category ? `[${t.category}] ` : ''}${t.title}`)
+        .join('\n')}`
+    );
+  }
+
+  if (extraRepeatedTitles.length > 0) {
+    parts.push(
+      `HEDEF DEĞİŞİM (TEKRARLARI YENİLE): Aşağıdaki başlıklar önceki tamamlanan görevlerle veya aynı haftadaki diğer adımlarla çok benziyor; gerekli değilse bunları mutlaka farklı ve özgün alternatiflerle değiştir:\n${extraRepeatedTitles
+        .map((title) => `- ${title}`)
+        .join('\n')}`
+    );
+  }
+
+  return parts.join('\n\n');
+}
+
+function parseLearningContextText(raw: unknown): string {
+  return String(raw ?? '').trim().slice(0, 6500);
+}
+
+const LEARNED_PROFILE_SCHEMA = {
+  type: Type.OBJECT,
+  description:
+    'Evolving persistent personal profile capturing what the AI has learned about this specific user across weeks.',
+  properties: {
+    personaSummary: {
+      type: Type.STRING,
+      description: '2-3 concise Turkish sentences describing key behavioral patterns and social needs of this user.',
+    },
+    preferredRhythm: {
+      type: Type.STRING,
+      description: '1 short Turkish sentence on what daily/weekly rhythm and pace fits this user best.',
+    },
+    adaptationRule: {
+      type: Type.STRING,
+      description: '1 concrete personalization rule for future plans and questions.',
+    },
+    effectiveStrategies: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '2 to 4 short Turkish items representing approaches/task styles that work well for this user.',
+    },
+    watchouts: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '1 to 4 short Turkish items representing triggers, overwhelming tasks, or friction areas to avoid.',
+    },
+  },
+  required: ['personaSummary', 'preferredRhythm', 'adaptationRule', 'effectiveStrategies', 'watchouts'],
+};
 
 function cleanJson(raw: string): string {
   let s = raw.trim();
@@ -359,10 +441,19 @@ function sendMissingApiKeyError(res: express.Response) {
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    aiConfigured: Boolean(getAiClient()),
+  });
+});
+
 app.post('/api/ai/questions', async (req, res) => {
   const avoidQuestions: string[] = Array.isArray(req.body?.avoidQuestions)
     ? req.body.avoidQuestions.map((q: unknown) => String(q ?? '').trim()).filter(Boolean)
     : [];
+  const userLearningContext = parseLearningContextText(req.body?.userLearningContext);
+  const previousLearnedProfile = sanitizeAiLearnedProfile(req.body?.aiLearnedProfile);
 
   const ai = getAiClient();
   if (!ai) {
@@ -418,6 +509,13 @@ app.post('/api/ai/questions', async (req, res) => {
             .join('\n')}`
         : '4. ÖZGÜNLÜK: Her soru kalıp ifadelerden uzak, güncel ve özgün şekilde kurulmalıdır.';
 
+    const personalizationBlock =
+      userLearningContext || previousLearnedProfile
+        ? `KİŞİYE ÖZEL ÖĞRENME BAĞLAMI (Soruları gizlice kişiselleştirmek için kullan):
+${userLearningContext || previousLearnedProfile?.personaSummary || ''}
+- UYARLAMA TALİMATI: Kullanıcının son skor eğilimini, ekran hassasiyetini, geçmiş görev yansımalarını ve zorlanma nedenlerini göz önünde bulundurarak 5 temadaki soruların açısını bu kişinin gerçek yaşamına duyarlı seç (örneğin ekran sonrası duygular, hafta sonu enerjisi veya yüz yüze temas rahatlığı). ANCAK soru cümlelerinde kullanıcının özel notunu ifşa etme ve YÖNLENDİRİCİ OLMA; sorular her zamanki gibi %100 tarafsız ve nötr olsun.`
+        : '';
+
     const prompt = `Kullanıcının haftalık sosyal refah ve yalnızlık düzeyini objektif biçimde ölçmek için TAM OLARAK 5 ADET özgün Türkçe soru üret (Seed: ${uniqueSeed}).
 
 ZORUNLU KURALLAR:
@@ -436,7 +534,7 @@ Kullanıcıyı belirli bir cevaba ("yalnızım", "kötüyüm", "her şey harika"
 
 ${avoidSection}
 
-5. SEÇENEKLERİN SORUYLA GRAMER VE TARAFSIZ DENGE UYUMU:
+${personalizationBlock ? `${personalizationBlock}\n\n` : ''}5. SEÇENEKLERİN SORUYLA GRAMER VE TARAFSIZ DENGE UYUMU:
 Her soru için tam olarak 5 adet seçenek (options) üret. Seçenekler sorunun soru köküne gramer ve anlam açısından TAM UYUMLU, dengeli ve en azdan (indeks 0) en çoğa (indeks 4) sıralı olmalıdır:
 - "kaç kere / kaç kez / ne kadar sık" -> ["Hiç olmadı", "1-2 kere", "Birkaç kere", "Çok sık", "Neredeyse her gün"]
 - "hissediyor musun / hissediyorsun / var mı" -> ["Hiç", "Çok az", "Kısmen", "Büyük ölçüde", "Tamamen"]
@@ -494,30 +592,40 @@ app.post('/api/ai/evaluate', async (req, res) => {
     return;
   }
 
+  const likertSummary = computeObjectiveLikertSummary(responses);
+
   const answersSummary = responses
-    .map((r) => {
+    .map((r, idx) => {
+      const itemScore = likertSummary.itemScores[idx];
       const optPart =
         r.selectedOptionIndex !== null
-          ? `Seçenek: ${r.answerText} (indeks ${r.selectedOptionIndex}/4, isPositive=${r.question.isPositive})`
+          ? `Seçenek: ${r.answerText} (indeks ${r.selectedOptionIndex}/4, isPositive=${r.question.isPositive}, madde yalnızlık puanı=${itemScore}/100)`
           : `Serbest Yazı: ${r.answerText}`;
       const notePart = r.customNote?.trim() ? ` | Ek Not: ${r.customNote}` : '';
       return `- Soru: "${r.question.text}" -> ${optPart}${notePart}`;
     })
     .join('\n');
 
+  const likertBaselineText =
+    likertSummary.rawLikertScore !== null
+      ? `Çoktan Seçmeli Maddelerin Objektif Yalnızlık Ortalaması: ${likertSummary.rawLikertScore} / 100 (${likertSummary.answeredOptionCount} madde)`
+      : 'Tüm yanıtlar serbest metin olarak verildi.';
+
   const prompt = `Kullanıcı bir sosyal refah ve yalnızlık ölçeğini tamamladı.
 Ekran Süresi: ${screenHours} saat
 Genel Kullanıcı Duygu Notu: "${userNotes.trim() ? userNotes : 'Belirtilmedi'}"
+${likertBaselineText}
 Kullanıcının Soru Bazlı Yanıtları ve Özel Yazdığı Açıklamalar:
 ${answersSummary}
 
-SKORLAMA KURALI (0 ile 100 Puan Skalası):
+SKORLAMA KURALI (0 ile 100 Tam Ölçek - 85 Sınırı Yok):
 - 0 PUAN: En düşük yalnızlık, en güçlü sosyal bağlar, yüksek aidiyet.
 - 100 PUAN: En şiddetli yalnızlık ve derin izolasyon.
 - 0 - 25: "Düşük Yalnızlık (İyi)" (Güçlü bağlar, canlı iletişim).
 - 26 - 50: "Orta Seviye" (Sosyal denge yerinde, ufak iniş çıkışlar).
 - 51 - 75: "Yüksek Yalnızlık" (İçine kapanma, kopukluk hissi).
 - 76 - 100: "Şiddetli Yalnızlık" (Derin izolasyon).
+- ÖNEMLİ KALİBRASYON: 0-100 ölçeğinin tamamını kullan, yüksek skorları 85 civarında sıkıştırma! Çoktan seçmeli maddelerin objektif ortalaması 90-100 arasındaysa (kullanıcı tüm sorularda en yalnız seçenekleri seçtiyse) ve serbest notlar bunu açıkça tersine çevirmiyorsa skorun **92 ile 100** arasında (yoğun ekran süresi veya yalnızlık notu varsa **96-100**) olmalıdır. Aynı şekilde ortalama 0-10 arasındaysa skor **0-10** aralığında olmalıdır.
 
 ÖNEMLİ: Kullanıcının soru bazında kendi yazdığı özel serbest metinleri ve hislerini DİKKATE AL; durumu özetlerken ve öneri üretirken bu yazılan detaylara bizzat değin!
 Klinik tanı veya tıbbi teşhis koyma; şefkatli bir sosyal koç gibi yaklaş.
@@ -562,9 +670,14 @@ GÖREVİN:
     if (!Number.isFinite(parsedScore)) {
       throw new Error('Yapay zeka geçerli bir skor üretmedi.');
     }
-    const score = Math.max(0, Math.min(100, Math.round(parsedScore)));
+    const score = calibrateAiScore({
+      aiScore: parsedScore,
+      responses,
+      screenHours,
+      userNotes,
+    });
 
-    const levelLabel = String(json?.levelLabel ?? '').trim();
+    const levelLabel = getLevelLabelForScore(score);
     const summary = String(json?.summary ?? '').trim();
     const motivationQuote = String(json?.motivationQuote ?? '').trim();
     const motivationAuthor = String(json?.motivationAuthor ?? '').trim();
@@ -605,6 +718,9 @@ app.post('/api/ai/complete-check-in', async (req, res) => {
   const previousScore: number | null = typeof req.body?.previousScore === 'number' ? req.body.previousScore : null;
   const completedTasksSummary = String(req.body?.completedTasksSummary ?? '');
   const uncompletedTasksSummary = String(req.body?.uncompletedTasksSummary ?? '');
+  const recentCompletedTasks = parseRecentCompletedTasks(req.body?.recentCompletedTasks);
+  const userLearningContext = parseLearningContextText(req.body?.userLearningContext);
+  const learningDataPointsUsed = Math.max(0, Math.round(Number(req.body?.learningDataPointsUsed ?? 0) || 0));
 
   const ai = getAiClient();
   if (!ai) {
@@ -612,51 +728,29 @@ app.post('/api/ai/complete-check-in', async (req, res) => {
     return;
   }
 
+  const likertSummary = computeObjectiveLikertSummary(responses);
+
   const answersSummary = responses
-    .map((r) => {
+    .map((r, idx) => {
+      const itemScore = likertSummary.itemScores[idx];
       const optPart =
         r.selectedOptionIndex !== null
-          ? `Seçenek: ${r.answerText} (indeks ${r.selectedOptionIndex}/4, isPositive=${r.question.isPositive})`
+          ? `Seçenek: ${r.answerText} (indeks ${r.selectedOptionIndex}/4, isPositive=${r.question.isPositive}, madde yalnızlık puanı=${itemScore}/100)`
           : `Serbest Yazı: ${r.answerText}`;
       const notePart = r.customNote?.trim() ? ` | Ek Not: ${r.customNote}` : '';
       return `- Soru: "${r.question.text}" -> ${optPart}${notePart}`;
     })
     .join('\n');
 
+  const likertBaselineText =
+    likertSummary.rawLikertScore !== null
+      ? `Çoktan Seçmeli Maddelerin Objektif Yalnızlık Ortalaması: ${likertSummary.rawLikertScore} / 100 (${likertSummary.answeredOptionCount} madde)`
+      : 'Tüm yanıtlar serbest metin olarak verildi.';
+
   const previousScoreContext =
     previousScore !== null
       ? `Önceki Haftalık Yalnızlık Skoru: ${previousScore} / 100 (Yeni skoru belirledikten sonra değişim trendine göre görev zorluğunu uyarla.)`
       : 'İlk haftalık ölçüm (önceki hafta verisi yok).';
-
-  const prompt = `Kullanıcı haftalık sosyal refah ve yalnızlık değerlendirmesini tamamladı. Tek seferde hem kapsamlı analizi hem de bugünden başlayan 7 günlük kişisel sosyal gelişim planını üret.
-
-KULLANICI VERİLERİ:
-- Günlük Ekran Süresi: ${screenHours} saat
-- Genel Kullanıcı Duygu Notu: "${userNotes.trim() ? userNotes : 'Belirtilmedi'}"
-- ${previousScoreContext}
-- Kullanıcı Tercihleri / Zorluk Yönlendirmesi: "${userPreferences.trim() || 'Genel sosyal denge'}"
-- Önceki Hafta Değerlendirmesi: "${previousReview || 'İlk hafta başlangıcı'}"
-- Geçen Hafta Tamamlanan Görevler: ${completedTasksSummary || 'Henüz tamamlanmış görev kaydı yok.'}
-- Geçen Hafta Tamamlanamayan Görevler: ${uncompletedTasksSummary || 'Tamamlanmayan görev yok.'}
-- Soru Bazlı Yanıtlar ve Özel Açıklamalar:
-${answersSummary}
-
-SKORLAMA KURALI (0 ile 100 Puan Skalası):
-- 0 PUAN: En düşük yalnızlık, en güçlü sosyal bağlar, yüksek aidiyet.
-- 100 PUAN: En şiddetli yalnızlık ve derin izolasyon.
-- 0 - 25: "Düşük Yalnızlık (İyi)"
-- 26 - 50: "Orta Seviye"
-- 51 - 75: "Yüksek Yalnızlık"
-- 76 - 100: "Şiddetli Yalnızlık"
-
-ÖNEMLİ KURALLAR:
-- Kullanıcının serbest yazdığı metinleri ve duygusal notlarını mutlaka dikkate al; özet ve önerilerde bunlara doğrudan değin.
-- Klinik tanı veya tıbbi teşhis koyma; şefkatli, destekleyici bir sosyal koç yaklaşımı kullan.
-- 7 günlük planda sabit Pazartesi-Pazar günü adı YAZMA; görevler "1. Gün" .. "7. Gün" olarak sıralansın.
-
-ÜRETİLECEK JSON ALANLARI:
-1. score (tamsayı 0-100), levelLabel, summary (2-3 cümle samimi Türkçe özet), motivationQuote (gerçek bir düşünür/yazardan), motivationAuthor, tasks (3 adet günlük mikro-görev; biri mutlaka 'cümleye dökme' önerisi olsun; category: "İlk Adım", "Sosyal", "Dijital Detoks" veya "Aktivite").
-2. weeklyPlan: mainGoal (1 cümle), focusArea ("Sosyal Bağlar", "Dijital Farkındalık", "İçten İletişim" veya "Yeni Adımlar"), tasks (tam 7 adet görev: dayNumber 1..7, dayLabel "1. Gün".."7. Gün", title, 1 cümlelik description, category).`;
 
   const responseSchema = {
     type: Type.OBJECT,
@@ -699,11 +793,65 @@ SKORLAMA KURALI (0 ile 100 Puan Skalası):
         },
         required: ['mainGoal', 'focusArea', 'tasks'],
       },
+      learnedProfile: LEARNED_PROFILE_SCHEMA,
     },
-    required: ['score', 'levelLabel', 'summary', 'motivationQuote', 'motivationAuthor', 'tasks', 'weeklyPlan'],
+    required: [
+      'score',
+      'levelLabel',
+      'summary',
+      'motivationQuote',
+      'motivationAuthor',
+      'tasks',
+      'weeklyPlan',
+      'learnedProfile',
+    ],
   };
 
-  try {
+  const generateCheckInBundle = async (
+    extraRepeatedTitles: string[]
+  ): Promise<{
+    analysis: AiAnalysisResult;
+    weeklyPlan: GeneratedWeeklyPlan;
+    learnedProfile: AiLearnedProfile | null;
+  }> => {
+    const noveltyRule = buildCompletedTaskNoveltySection(recentCompletedTasks, extraRepeatedTitles);
+    const prompt = `Kullanıcı haftalık sosyal refah ve yalnızlık değerlendirmesini tamamladı. Bu kullanıcının TÜM geçmiş verilerini ve önceki öğrenmeleri birleştirerek kişiyi tanıyan, kişiye özel algoritma mantığıyla hem kapsamlı analizi, hem 7 günlük kişisel gelişim planını, hem de güncellenmiş "learnedProfile" (Öğrenilen Kişi Belleği) çıktısını üret.
+
+GÜNCEL TEST VE KULLANICI VERİLERİ:
+- Günlük Ekran Süresi: ${screenHours} saat
+- Genel Kullanıcı Duygu Notu: "${userNotes.trim() ? userNotes : 'Belirtilmedi'}"
+- ${likertBaselineText}
+- ${previousScoreContext}
+- Kullanıcı Tercihleri / Zorluk Yönlendirmesi: "${userPreferences.trim() || 'Genel sosyal denge'}"
+- Önceki Hafta Değerlendirmesi: "${previousReview || 'İlk hafta başlangıcı'}"
+- Geçen Hafta Tamamlanan Görevler: ${completedTasksSummary || 'Henüz tamamlanmış görev kaydı yok.'}
+- Geçen Hafta Tamamlanamayan Görevler: ${uncompletedTasksSummary || 'Tamamlanmayan görev yok.'}
+- Soru Bazlı Yanıtlar ve Özel Açıklamalar:
+${answersSummary}
+
+${userLearningContext ? `${userLearningContext}\n\n` : ''}${noveltyRule ? `${noveltyRule}\n\n` : ''}SKORLAMA KURALI (0 ile 100 Tam Ölçek - 85 Sınırı Yok):
+- 0 PUAN: En düşük yalnızlık, en güçlü sosyal bağlar, yüksek aidiyet.
+- 100 PUAN: En şiddetli yalnızlık ve derin izolasyon.
+- 0 - 25: "Düşük Yalnızlık (İyi)"
+- 26 - 50: "Orta Seviye"
+- 51 - 75: "Yüksek Yalnızlık"
+- 76 - 100: "Şiddetli Yalnızlık"
+- ÖNEMLİ KALİBRASYON: 0-100 ölçeğinin tamamını kullan, yüksek skorları 85 civarında sıkıştırma! Çoktan seçmeli maddelerin objektif ortalaması 90-100 arasındaysa ve serbest notlar bunu tersine çevirmiyorsa nihai skor **92 ile 100** arasında (yüksek ekran süresi veya yalnızlık notu varsa **96-100**) olmalıdır. Aynı şekilde ortalama 0-10 arasındaysa skor **0-10** aralığında olmalıdır.
+
+KİŞİYE ÖZEL ÖĞRENME & UYARLAMA KURALLARI:
+- Yukarıdaki "KİŞİYE ÖZEL ÖĞRENME DOSYASI"ndaki çok haftalı eğilimleri, ekran hassasiyetini, en başarılı ve en zorlanılan görev kategorilerini, verimli/aksayan günleri ve kullanıcının kendi yazdığı görev yansıma notlarını AKTİF olarak kullan:
+  * Kullanıcının yüksek performans gösterdiği kategori ve ritimle uyumlu adımlar kur; aksayan günlerde baskıyı azalt.
+  * Tekrar eden engelleri ("zaman", "enerji", "çekinme" vb.) aşan özel tasarımlar yap (ör. zaman darlığında 2-3 dakikalık, çekinmede düşük riskli adımlar).
+  * Ekran hassasiyeti yüksekse dijital detoksu katı yasak olarak değil, yerine keyifli analog temas koyarak sun.
+- Kullanıcının serbest yazdığı metinleri ve duygusal notlarını mutlaka dikkate al; özet ve önerilerde bunlara doğrudan değin.
+- Klinik tanı veya tıbbi teşhis koyma; şefkatli, destekleyici bir sosyal koç yaklaşımı kullan.
+- 7 günlük planda sabit Pazartesi-Pazar günü adı YAZMA; görevler "1. Gün" .. "7. Gün" olarak sıralansın ve birbirinden farklı olsun.
+
+ÜRETİLECEK JSON ALANLARI:
+1. score (tamsayı 0-100), levelLabel, summary (2-3 cümle samimi Türkçe özet), motivationQuote (gerçek bir düşünür/yazardan), motivationAuthor, tasks (3 adet günlük mikro-görev; biri mutlaka 'cümleye dökme' önerisi olsun; category: "İlk Adım", "Sosyal", "Dijital Detoks" veya "Aktivite").
+2. weeklyPlan: mainGoal (1 cümle), focusArea ("Sosyal Bağlar", "Dijital Farkındalık", "İçten İletişim" veya "Yeni Adımlar"), tasks (tam 7 adet görev: dayNumber 1..7, dayLabel "1. Gün".."7. Gün", title, 1 cümlelik description, category).
+3. learnedProfile: Bu test, kullanıcının yazdığı tüm notlar ve önceki öğrenmelerin birleşiminden çıkan güncel kişi öğrenme belleği (personaSummary, preferredRhythm, adaptationRule, effectiveStrategies[2-4], watchouts[1-4]).`;
+
     const rawText = await callStructuredModel(ai, prompt, responseSchema);
     const json = JSON.parse(cleanJson(rawText));
 
@@ -711,9 +859,14 @@ SKORLAMA KURALI (0 ile 100 Puan Skalası):
     if (!Number.isFinite(parsedScore)) {
       throw new Error('Yapay zeka geçerli bir skor üretmedi.');
     }
-    const score = Math.max(0, Math.min(100, Math.round(parsedScore)));
+    const score = calibrateAiScore({
+      aiScore: parsedScore,
+      responses,
+      screenHours,
+      userNotes,
+    });
 
-    const levelLabel = String(json?.levelLabel ?? '').trim();
+    const levelLabel = getLevelLabelForScore(score);
     const summary = String(json?.summary ?? '').trim();
     const motivationQuote = String(json?.motivationQuote ?? '').trim();
     const motivationAuthor = String(json?.motivationAuthor ?? '').trim();
@@ -741,6 +894,12 @@ SKORLAMA KURALI (0 ile 100 Puan Skalası):
           }))
       : [];
 
+    const learnedProfile = sanitizeAiLearnedProfile({
+      ...(json?.learnedProfile ?? {}),
+      updatedAtMs: Date.now(),
+      dataPointsUsed: Math.max(1, learningDataPointsUsed + responses.length),
+    });
+
     if (
       !levelLabel ||
       !summary ||
@@ -754,22 +913,53 @@ SKORLAMA KURALI (0 ile 100 Puan Skalası):
       throw new Error('Yapay zeka değerlendirme ve haftalık plan yanıtı eksik alanlar içeriyor.');
     }
 
-    const analysis: AiAnalysisResult = {
-      score,
-      levelLabel,
-      summary,
-      motivationQuote,
-      motivationAuthor,
-      tasks,
+    return {
+      analysis: {
+        score,
+        levelLabel,
+        summary,
+        motivationQuote,
+        motivationAuthor,
+        tasks,
+      },
+      weeklyPlan: {
+        mainGoal,
+        focusArea,
+        tasks: weeklyTasks,
+      },
+      learnedProfile,
     };
+  };
 
-    const weeklyPlan: GeneratedWeeklyPlan = {
-      mainGoal,
-      focusArea,
-      tasks: weeklyTasks,
-    };
+  try {
+    let bestBundle = await generateCheckInBundle([]);
+    const firstReport = analyzePlanTaskNovelty(
+      [...bestBundle.weeklyPlan.tasks, ...bestBundle.analysis.tasks],
+      recentCompletedTasks
+    );
 
-    res.json({ analysis, weeklyPlan });
+    if (firstReport.totalOverlapCount > 0) {
+      try {
+        const refined = await generateCheckInBundle([
+          ...firstReport.repeatedFromHistory,
+          ...firstReport.internalDuplicates,
+        ]);
+        const secondReport = analyzePlanTaskNovelty(
+          [...refined.weeklyPlan.tasks, ...refined.analysis.tasks],
+          recentCompletedTasks
+        );
+        if (secondReport.totalOverlapCount < firstReport.totalOverlapCount) {
+          bestBundle = refined;
+        }
+      } catch (refineErr) {
+        console.warn(
+          'Task novelty refinement skipped for complete-check-in:',
+          refineErr instanceof Error ? refineErr.message : refineErr
+        );
+      }
+    }
+
+    res.json(bestBundle);
   } catch (err) {
     console.error('AI complete-check-in error:', err instanceof Error ? err.message : err);
     sendAiError(res, err, 'Değerlendirme ve haftalık plan yapay zeka tarafından oluşturulamadı.');
@@ -783,10 +973,13 @@ app.post('/api/ai/weekly-plan', async (req, res) => {
   const previousScore: number | null = typeof req.body?.previousScore === 'number' ? req.body.previousScore : null;
   const completedTasksSummary = String(req.body?.completedTasksSummary ?? '');
   const uncompletedTasksSummary = String(req.body?.uncompletedTasksSummary ?? '');
+  const recentCompletedTasks = parseRecentCompletedTasks(req.body?.recentCompletedTasks);
   const preferredCategory: string | null = req.body?.preferredCategory ?? null;
   const easyTasksSummary = String(req.body?.easyTasksSummary ?? '');
   const hardTasksSummary = String(req.body?.hardTasksSummary ?? '');
   const challengeReasons = String(req.body?.challengeReasons ?? '');
+  const userLearningContext = parseLearningContextText(req.body?.userLearningContext);
+  const learningDataPointsUsed = Math.max(0, Math.round(Number(req.body?.learningDataPointsUsed ?? 0) || 0));
 
   const ai = getAiClient();
   if (!ai) {
@@ -810,32 +1003,6 @@ app.post('/api/ai/weekly-plan', async (req, res) => {
     ? `Kullanıcı özellikle '${preferredCategory}' türündeki adımların kendisine daha iyi geldiğini belirtti; yeni haftada bu türe hafifçe biraz daha fazla yer ver.`
     : 'Kategorileri dengeli dağıt.';
 
-  const prompt = `Kullanıcı için bugünden başlayarak önümüzdeki 7 gün boyunca uygulanacak kişisel sosyal gelişim ve denge programı hazırla.
-Güncel Yalnızlık Skoru: ${score} / 100 (0 = en düşük yalnızlık, 100 = en yüksek yalnızlık)
-Durum Değişim Trendi: ${trendSummary}
-Kullanıcı Tercihleri / Zorluk Yönlendirmesi: "${userPreferences.trim() || 'Genel sosyal denge'}"
-Tercih Edilen Adım Türü İpucu: ${categoryHint}
-Önceki Hafta Değerlendirmesi: "${previousReview || 'İlk hafta başlangıcı'}"
-Kullanıcının Yapmakta Zorlanmadığı (Rahat Bulduğu) Görevler: ${easyTasksSummary || 'Özel olarak işaretlenmedi.'}
-Kullanıcının Zorlandığı Görevler: ${hardTasksSummary || 'Zorlanılan görev işaretlenmedi.'}
-Zorlanma Nedenleri: ${challengeReasons || 'Belirtilmedi.'}
-Geçen Hafta Tamamlanan Görevler ve Kullanıcı Notları:
-${completedTasksSummary || 'Henüz tamamlanmış görev kaydı yok.'}
-Geçen Hafta Tamamlanamayan / Atlanan Görevler:
-${uncompletedTasksSummary || 'Tamamlanmayan görev yok.'}
-
-ADAPTASYON KURALLARI:
-- Kullanıcının zorlanmadığı görev türlerini ve olumlu deneyimlerini baz alarak güven verici devam adımları öner.
-- Kullanıcının zorlandığı görevleri birebir tekrarlama; zorlanma nedenine ("zaman", "enerji", "çekinme", "büyük adım") göre bunları çok daha kısa, nazik ve ulaşılabilir alternatiflere dönüştür.
-- Hafta sonu anketindeki zorluk ve adım türü tercihine hafifçe uyum sağla ancak sağlıklı çeşitliliği koru.
-- Sabit Pazartesi-Pazar günü adı YAZMA; program kullanıcının değerlendirmeyi yaptığı günden itibaren "1. Gün" .. "7. Gün" olarak akacaktır.
-
-GEREKSİNİMLER:
-1. Haftalık Ana Hedef (mainGoal): Ulaşılabilir, şefkatli, motive edici 1 cümlelik haftalık ana amaç.
-2. Odak Alanı (focusArea): "Sosyal Bağlar", "Dijital Farkındalık", "İçten İletişim" veya "Yeni Adımlar".
-3. 7 Günlük Görevler (tasks): 1. Günden 7. Güne sıralı, zorlayıcı olmayan, gerçekçi 7 mikro eylem.
-   Her görev için dayNumber (1-7), dayLabel ("1. Gün".."7. Gün"), title, 1-2 cümlelik açıklayıcı description ve category ("Sosyal", "Dijital Detoks", "Aktivite", "İlk Adım") belirle.`;
-
   const responseSchema = {
     type: Type.OBJECT,
     properties: {
@@ -855,11 +1022,43 @@ GEREKSİNİMLER:
           required: ['dayNumber', 'dayLabel', 'title', 'description', 'category'],
         },
       },
+      learnedProfile: LEARNED_PROFILE_SCHEMA,
     },
-    required: ['mainGoal', 'focusArea', 'tasks'],
+    required: ['mainGoal', 'focusArea', 'tasks', 'learnedProfile'],
   };
 
-  try {
+  const generateWeeklyPlan = async (
+    extraRepeatedTitles: string[]
+  ): Promise<GeneratedWeeklyPlan & { learnedProfile: AiLearnedProfile | null }> => {
+    const noveltyRule = buildCompletedTaskNoveltySection(recentCompletedTasks, extraRepeatedTitles);
+    const prompt = `Kullanıcı için bugünden başlayarak önümüzdeki 7 gün boyunca uygulanacak kişisel sosyal gelişim ve denge programı hazırla ve kullanıcının öğrenilen profil belleğini ("learnedProfile") güncelle.
+Güncel Yalnızlık Skoru: ${score} / 100 (0 = en düşük yalnızlık, 100 = en yüksek yalnızlık)
+Durum Değişim Trendi: ${trendSummary}
+Kullanıcı Tercihleri / Zorluk Yönlendirmesi: "${userPreferences.trim() || 'Genel sosyal denge'}"
+Tercih Edilen Adım Türü İpucu: ${categoryHint}
+Önceki Hafta Değerlendirmesi: "${previousReview || 'İlk hafta başlangıcı'}"
+Kullanıcının Yapmakta Zorlanmadığı (Rahat Bulduğu) Görevler: ${easyTasksSummary || 'Özel olarak işaretlenmedi.'}
+Kullanıcının Zorlandığı Görevler: ${hardTasksSummary || 'Zorlanılan görev işaretlenmedi.'}
+Zorlanma Nedenleri: ${challengeReasons || 'Belirtilmedi.'}
+Geçen Hafta Tamamlanan Görevler ve Kullanıcı Notları:
+${completedTasksSummary || 'Henüz tamamlanmış görev kaydı yok.'}
+Geçen Hafta Tamamlanamayan / Atlanan Görevler:
+${uncompletedTasksSummary || 'Tamamlanmayan görev yok.'}
+
+${userLearningContext ? `${userLearningContext}\n\n` : ''}${noveltyRule ? `${noveltyRule}\n\n` : ''}KİŞİYE ÖZEL ALGORİTMA & ADAPTASYON KURALLARI:
+- "KİŞİYE ÖZEL ÖĞRENME DOSYASI"ndaki çok haftalı eğilimleri, kategori başarı oranlarını, aksayan günleri, görev yansıma notlarını ve önceki öğrenmeleri doğrudan planına yansıt.
+- Kullanıcının zorlanmadığı görev türlerini ve olumlu deneyimlerini baz alarak güven verici devam adımları öner, ancak önceki haftalarda zaten tamamladığı adımların çok benzerlerini (gerekli olmadığı sürece) tekrar etme; yenilik ve tazelik sun.
+- Kullanıcının zorlandığı görevleri birebir tekrarlama; zorlanma nedenine ("zaman", "enerji", "çekinme", "büyük adım") göre bunları çok daha kısa, nazik ve ulaşılabilir alternatiflere dönüştür.
+- Hafta sonu anketindeki zorluk ve adım türü tercihine hafifçe uyum sağla ancak sağlıklı çeşitliliği koru.
+- Sabit Pazartesi-Pazar günü adı YAZMA; program kullanıcının değerlendirmeyi yaptığı günden itibaren "1. Gün" .. "7. Gün" olarak akacaktır.
+
+GEREKSİNİMLER:
+1. Haftalık Ana Hedef (mainGoal): Ulaşılabilir, şefkatli, motive edici 1 cümlelik haftalık ana amaç.
+2. Odak Alanı (focusArea): "Sosyal Bağlar", "Dijital Farkındalık", "İçten İletişim" veya "Yeni Adımlar".
+3. 7 Günlük Görevler (tasks): 1. Günden 7. Güne sıralı, zorlayıcı olmayan, gerçekçi 7 mikro eylem.
+   Her görev için dayNumber (1-7), dayLabel ("1. Gün".."7. Gün"), title, 1-2 cümlelik açıklayıcı description ve category ("Sosyal", "Dijital Detoks", "Aktivite", "İlk Adım") belirle.
+4. Öğrenilen Kullanıcı Belleği (learnedProfile): Bu anket, geçmiş görev yansımaları ve çok haftalı davranış verileriyle güncellenen kalıcı öğrenme özetini (personaSummary, preferredRhythm, adaptationRule, effectiveStrategies[2-4], watchouts[1-4]) döndür.`;
+
     const rawText = await callStructuredModel(ai, prompt, responseSchema);
     const json = JSON.parse(cleanJson(rawText));
 
@@ -877,15 +1076,47 @@ GEREKSİNİMLER:
           }))
       : [];
 
+    const learnedProfile = sanitizeAiLearnedProfile({
+      ...(json?.learnedProfile ?? {}),
+      updatedAtMs: Date.now(),
+      dataPointsUsed: Math.max(1, learningDataPointsUsed + 1),
+    });
+
     if (tasks.length !== 7 || !mainGoal || !focusArea) {
       throw new Error('Yapay zeka 7 günlük planı eksiksiz oluşturamadı.');
     }
 
-    res.json({
+    return {
       mainGoal,
       focusArea,
       tasks,
-    } satisfies GeneratedWeeklyPlan);
+      learnedProfile,
+    };
+  };
+
+  try {
+    let bestPlan = await generateWeeklyPlan([]);
+    const firstReport = analyzePlanTaskNovelty(bestPlan.tasks, recentCompletedTasks);
+
+    if (firstReport.totalOverlapCount > 0) {
+      try {
+        const refinedPlan = await generateWeeklyPlan([
+          ...firstReport.repeatedFromHistory,
+          ...firstReport.internalDuplicates,
+        ]);
+        const secondReport = analyzePlanTaskNovelty(refinedPlan.tasks, recentCompletedTasks);
+        if (secondReport.totalOverlapCount < firstReport.totalOverlapCount) {
+          bestPlan = refinedPlan;
+        }
+      } catch (refineErr) {
+        console.warn(
+          'Task novelty refinement skipped for weekly-plan:',
+          refineErr instanceof Error ? refineErr.message : refineErr
+        );
+      }
+    }
+
+    res.json(bestPlan);
   } catch (err) {
     console.error('AI weekly plan error:', err instanceof Error ? err.message : err);
     sendAiError(res, err, 'Haftalık plan yapay zeka tarafından oluşturulamadı.');
