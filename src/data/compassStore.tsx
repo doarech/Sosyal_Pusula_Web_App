@@ -108,6 +108,22 @@ function summarizeTaskHistory(tasks: WeeklyTaskEntity[]): { completed: string; u
   return { completed, uncompleted };
 }
 
+async function fetchJsonSafe<T>(res: Response, fallbackError: string): Promise<T> {
+  const raw = await res.text();
+  let data: any = null;
+  if (raw) {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      throw new Error(res.ok ? 'Sunucudan geçersiz bir yanıt alındı. Lütfen tekrar dene.' : fallbackError);
+    }
+  }
+  if (!res.ok) {
+    throw new Error(data?.error || fallbackError);
+  }
+  return data as T;
+}
+
 interface CompassContextValue {
   allCheckIns: CheckInEntity[];
   latestCheckIn: CheckInEntity | null;
@@ -157,6 +173,7 @@ interface CompassContextValue {
   }) => Promise<WeeklyPlanEntity | null>;
   deleteCheckIn: (id: number) => void;
   clearAllUserData: () => void;
+  clearAnalysisError: () => void;
 }
 
 const CompassContext = createContext<CompassContextValue | null>(null);
@@ -211,8 +228,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
   });
 
   const questionHistoryRef = useRef<QuestionHistoryTracker>(new QuestionHistoryTracker());
-  const stockpileRef = useRef<DynamicQuestion[][]>([]);
-  const isPrefetchingRef = useRef(false);
 
   useEffect(() => {
     saveDb(db);
@@ -237,37 +252,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (iconLink) iconLink.href = `/logos/${brandTone}.png`;
   }, [brandTone, isDarkTheme]);
-
-  const prefetchQuestionsInBackground = useCallback(async () => {
-    if (isPrefetchingRef.current || stockpileRef.current.length >= 2) return;
-    isPrefetchingRef.current = true;
-    try {
-      const avoid = Array.from(
-        new Set([
-          ...questionHistoryRef.current.getRecentQuestions(25),
-          ...stockpileRef.current.flat().map((q) => q.text),
-        ])
-      );
-      const res = await fetch('/api/ai/questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ avoidQuestions: avoid }),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data?.questions) && data.questions.length >= 3) {
-        stockpileRef.current.push(data.questions);
-      }
-    } catch {
-      // Background prefetch failure is silent
-    } finally {
-      isPrefetchingRef.current = false;
-    }
-  }, []);
-
-  useEffect(() => {
-    prefetchQuestionsInBackground();
-  }, [prefetchQuestionsInBackground]);
 
   const allCheckIns = useMemo(
     () => [...db.checkIns].sort((a, b) => b.timestamp - a.timestamp),
@@ -389,15 +373,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (isQuestionsLoading) return;
       if (!forceReload && dynamicQuestions.length > 0) return;
 
-      if (!forceReload && stockpileRef.current.length > 0) {
-        const stocked = stockpileRef.current.shift()!;
-        questionHistoryRef.current.recordQuestions(stocked.map((q) => q.text));
-        setDynamicQuestions(stocked);
-        setQuestionsError(null);
-        prefetchQuestionsInBackground();
-        return;
-      }
-
       setIsQuestionsLoading(true);
       setQuestionsError(null);
       if (forceReload) setDynamicQuestions([]);
@@ -410,17 +385,16 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
             avoidQuestions: questionHistoryRef.current.getRecentQuestions(25),
           }),
         });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data?.error || 'Sorular yapay zeka tarafından oluşturulamadı.');
-        }
+        const data = await fetchJsonSafe<{ questions?: DynamicQuestion[] }>(
+          res,
+          'Sorular yapay zeka tarafından oluşturulamadı.'
+        );
         const questions: DynamicQuestion[] = Array.isArray(data?.questions) ? data.questions : [];
         if (questions.length < 3) {
           throw new Error('Yeterli sayıda dinamik soru üretilemedi.');
         }
         questionHistoryRef.current.recordQuestions(questions.map((q) => q.text));
         setDynamicQuestions(questions);
-        prefetchQuestionsInBackground();
       } catch (err) {
         setQuestionsError(
           err instanceof Error && err.message
@@ -431,7 +405,7 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setIsQuestionsLoading(false);
       }
     },
-    [dynamicQuestions.length, isQuestionsLoading, prefetchQuestionsInBackground]
+    [dynamicQuestions.length, isQuestionsLoading]
   );
 
   const submitCheckInWithResponses = useCallback(
@@ -458,16 +432,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
           : trackedScreenHours ?? 4.0;
 
       try {
-        const evalRes = await fetch('/api/ai/evaluate', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ responses, screenHours, userNotes }),
-        });
-        const analysis: AiAnalysisResult = await evalRes.json();
-        if (!evalRes.ok) {
-          throw new Error((analysis as any)?.error || 'Analiz tamamlanamadı.');
-        }
-
         const currentWeek = getCurrentWeekString();
         const prevCheckIn = [...db.checkIns].sort((a, b) => b.timestamp - a.timestamp)[0] ?? null;
 
@@ -495,11 +459,13 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const { completed: completedTasksSummary, uncompleted: uncompletedTasksSummary } =
           summarizeTaskHistory(prevTasks);
 
-        const planRes = await fetch('/api/ai/weekly-plan', {
+        const combinedRes = await fetch('/api/ai/complete-check-in', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            score: analysis.score,
+            responses,
+            screenHours,
+            userNotes,
             userPreferences: difficultyGuidance,
             previousReview: taskFeedbackOption
               ? `Görev Değerlendirmesi: ${taskFeedbackOption}. ${difficultyGuidance}`
@@ -507,10 +473,12 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
             previousScore: prevCheckIn?.score ?? null,
             completedTasksSummary,
             uncompletedTasksSummary,
-            difficultyPreference: taskFeedbackOption,
           }),
         });
-        const generatedPlan: GeneratedWeeklyPlan = await planRes.json();
+        const { analysis, weeklyPlan: generatedPlan } = await fetchJsonSafe<{
+          analysis: AiAnalysisResult;
+          weeklyPlan: GeneratedWeeklyPlan;
+        }>(combinedRes, 'Değerlendirme ve haftalık plan yapay zeka tarafından oluşturulamadı.');
 
         const now = Date.now();
         const startMs = startOfDayMillis(now);
@@ -615,7 +583,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         setRecentAnalysisResult(createdCheckIn);
         setDynamicQuestions([]);
-        prefetchQuestionsInBackground();
         return createdCheckIn;
       } catch (err) {
         setAnalysisError(
@@ -633,7 +600,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
       db.checkIns,
       db.weeklyTasks,
       isAnalyzing,
-      prefetchQuestionsInBackground,
       trackedScreenHours,
     ]
   );
@@ -715,7 +681,10 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
             hardCategories: hardTasks.map((t) => t.category),
           }),
         });
-        const generatedPlan: GeneratedWeeklyPlan = await planRes.json();
+        const generatedPlan = await fetchJsonSafe<GeneratedWeeklyPlan>(
+          planRes,
+          'Yeni haftalık plan yapay zeka tarafından oluşturulamadı.'
+        );
 
         const now = Date.now();
         const startMs = startOfDayMillis(now);
@@ -829,8 +798,12 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setRecentAnalysisResult(null);
     setDynamicQuestions([]);
     setQuestionsError(null);
+    setAnalysisError(null);
     questionHistoryRef.current.clear();
-    stockpileRef.current = [];
+  }, []);
+
+  const clearAnalysisError = useCallback(() => {
+    setAnalysisError(null);
   }, []);
 
   const value: CompassContextValue = {
@@ -868,6 +841,7 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
     submitWeeklyTaskEvaluation,
     deleteCheckIn,
     clearAllUserData,
+    clearAnalysisError,
   };
 
   return <CompassContext.Provider value={value}>{children}</CompassContext.Provider>;

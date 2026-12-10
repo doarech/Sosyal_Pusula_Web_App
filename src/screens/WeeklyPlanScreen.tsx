@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CalendarCheck2, Check, Loader2, Sparkles, X } from 'lucide-react';
+import { AlertCircle, CalendarCheck2, Check, Loader2, Sparkles, X } from 'lucide-react';
 import { WeeklyTaskCard } from '../components/WeeklyTaskCard';
 import { useCompass } from '../data/compassStore';
 
@@ -40,6 +40,8 @@ export const WeeklyPlanScreen: React.FC<WeeklyPlanScreenProps> = ({ onStartCheck
     saveWeeklyTaskReflection,
     submitWeeklyTaskEvaluation,
     isAnalyzing,
+    analysisError,
+    clearAnalysisError,
   } = useCompass();
 
   const [showSurvey, setShowSurvey] = useState(false);
@@ -99,6 +101,7 @@ export const WeeklyPlanScreen: React.FC<WeeklyPlanScreenProps> = ({ onStartCheck
     feedbackOption === 'Fazla zordu';
 
   const handleOpenSurvey = () => {
+    clearAnalysisError();
     setFeedbackOption('Tam kararındaydı');
     setTaskRatings({});
     setChallengeReasons([]);
@@ -447,6 +450,20 @@ export const WeeklyPlanScreen: React.FC<WeeklyPlanScreenProps> = ({ onStartCheck
                 }}
               />
             </div>
+
+            {analysisError && (
+              <div
+                className="rounded-2xl p-3.5 border text-xs flex items-center gap-2.5"
+                style={{
+                  backgroundColor: 'var(--sp-error-container)',
+                  borderColor: 'var(--sp-error)',
+                  color: 'var(--sp-on-error-container)',
+                }}
+              >
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{analysisError}</span>
+              </div>
+            )}
 
             <div className="flex gap-2.5 pt-2">
               <button
