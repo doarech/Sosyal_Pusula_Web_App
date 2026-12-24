@@ -155,12 +155,16 @@ export const WeeklyTaskCard: React.FC<WeeklyTaskCardProps> = ({
                 borderColor: 'var(--sp-outline)',
               }}
             >
+              <p className="text-[11px] leading-snug" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                Buraya yazdıkların yapay zekanın seni tanımasına ve sonraki haftaların görevlerini
+                sana göre uyarlamasına doğrudan etki eder.
+              </p>
               <textarea
-                rows={2}
+                rows={3}
                 value={reflectionInput}
                 onChange={(e) => setReflectionInput(e.target.value)}
-                placeholder="Kısa notun..."
-                className="w-full px-3 py-2 rounded-lg border text-xs outline-none resize-none"
+                placeholder="Bu adım nasıl hissettirdi, ne iyi geldi ya da seni ne zorladı? Yazdıkların gelecek haftanın planına yön verir..."
+                className="w-full px-3 py-2 rounded-lg border text-xs leading-relaxed outline-none resize-none"
                 style={{
                   backgroundColor: 'var(--sp-surface)',
                   borderColor: 'var(--sp-outline)',

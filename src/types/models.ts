@@ -108,6 +108,9 @@ export interface WeeklyReviewEntity {
   socialChangeLabel: string;
   socialChangeNote: string;
   nextWeekGoal: string;
+  avoidTopics?: string;
+  screenTimeGoalHours?: number | null;
+  digitalBalanceFocus?: string;
   aiReviewSummary: string;
   isDemo?: boolean;
   createdAt: number;

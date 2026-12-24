@@ -240,6 +240,20 @@
         "socialChangeLabel": { "type": "string", "maxLength": 200 },
         "socialChangeNote": { "type": "string", "maxLength": 1500 },
         "nextWeekGoal": { "type": "string", "maxLength": 1500 },
+        "avoidTopics": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Optional topics or task types the user wants to avoid next week."
+        },
+        "screenTimeGoalHours": {
+          "type": "number",
+          "description": "Optional target daily screen hours (0-24) for digital balance."
+        },
+        "digitalBalanceFocus": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional digital balance preference chosen at week end."
+        },
         "aiReviewSummary": { "type": "string", "maxLength": 1500 },
         "isDemo": { "type": "boolean" },
         "createdAtMs": { "type": "number" },

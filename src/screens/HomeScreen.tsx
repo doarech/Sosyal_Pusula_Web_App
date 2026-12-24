@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowRight,
   CalendarCheck2,
+  Check,
   CheckCircle2,
   Compass,
   Loader2,
@@ -25,6 +26,7 @@ interface HomeScreenProps {
   onStartCheckIn: () => void;
   onOpenResult: (checkInId: number) => void;
   onNavigateTab: (tab: 'weekly_plan' | 'stats') => void;
+  onOpenPlanReview: () => void;
   onOpenScreen: (screen: 'settings' | 'digital_balance') => void;
 }
 
@@ -32,6 +34,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onStartCheckIn,
   onOpenResult,
   onNavigateTab,
+  onOpenPlanReview,
   onOpenScreen,
 }) => {
   const {
@@ -133,7 +136,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <PWAInstallButton variant="home-banner" />
 
       {!latestCheckIn ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           <section
             className="lg:col-span-7 rounded-[24px] p-6 sm:p-8 border flex flex-col justify-between gap-6"
             style={{
@@ -148,7 +151,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               >
                 <Compass className="w-6 h-6" style={{ color: 'var(--sp-primary)' }} />
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold font-display leading-tight" style={{ color: 'var(--sp-on-surface)' }}>
+              <h2
+                className="text-2xl sm:text-3xl font-bold font-display leading-tight text-balance"
+                style={{ color: 'var(--sp-on-surface)' }}
+              >
                 Sosyal dengeni ve yalnızlık düzeyini keşfet
               </h2>
               <p className="text-sm leading-relaxed" style={{ color: 'var(--sp-on-surface-variant)' }}>
@@ -190,17 +196,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {
                   step: '1',
                   title: 'Haftalık Değerlendirme',
-                  desc: 'Her seferinde farklı açılardan sorulan 5 özgün soruyu yanıtla ve günlük ekran ortalamanı ekle.',
+                  desc: 'Her seferinde farklı açılardan sorulan 5 özgün soruyu seçeneklerle veya kendi cümlelerinle yanıtla ve günlük ekran ortalamanı ekle.',
                 },
                 {
                   step: '2',
                   title: '7 Günlük Mikro-Adımlar',
-                  desc: 'Sosyal enerjine ve skoruna göre uyarlanmış, baskısız günlük adımlar kazan.',
+                  desc: 'Sosyal enerjine ve skoruna göre uyarlanmış, baskısız günlük adımlar kazan; tamamladığın veya zorlandığın görevlere kısa notlar bırak.',
                 },
                 {
                   step: '3',
                   title: 'Dijital Denge & Analiz',
                   desc: 'Ekran süresi ile yalnızlık eğilimin arasındaki ilişkiyi zaman içinde takip et.',
+                },
+                {
+                  step: '4',
+                  title: 'Seni Tanıyan Algoritma',
+                  desc: 'Sorulara yazarak verdiğin yanıtlar ve haftalık önerilerdeki görev notların algoritmayı doğrudan şekillendirir; her hafta seni daha iyi tanıyarak sonraki planını tam ritmine göre uyarlar.',
                 },
               ].map((item) => (
                 <div key={item.step} className="flex items-start gap-3">
@@ -213,7 +224,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   >
                     {item.step}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="text-sm font-semibold" style={{ color: 'var(--sp-on-surface)' }}>
                       {item.title}
                     </div>
@@ -290,53 +301,76 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
             <ProfessionalSupportCard score={latestCheckIn.score} />
 
-            <div className="grid grid-cols-2 gap-3.5">
-              <button
-                type="button"
-                onClick={() => onNavigateTab('weekly_plan')}
-                className="rounded-[20px] p-4 border text-left transition-colors cursor-pointer hover:opacity-90 space-y-1.5"
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-stretch">
+              <div
+                className="rounded-[20px] p-4 border flex flex-col justify-between gap-3"
                 style={{
                   backgroundColor: 'var(--sp-surface)',
                   borderColor: 'var(--sp-outline)',
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <CalendarCheck2 className="w-4 h-4" style={{ color: 'var(--sp-primary)' }} />
-                  <ArrowRight className="w-3.5 h-3.5" style={{ color: 'var(--sp-on-surface-variant)' }} />
-                </div>
-                <div className="text-xs font-medium" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                  Haftalık Plan
-                </div>
-                <div className="text-lg font-bold font-display tabular-nums" style={{ color: 'var(--sp-on-surface)' }}>
-                  {activeWeeklyPlan ? `${completedCount} / ${planTasks.length} adım` : 'Plan yok'}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('weekly_plan')}
+                  className="text-left transition-opacity cursor-pointer hover:opacity-85 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <CalendarCheck2 className="w-4 h-4" style={{ color: 'var(--sp-primary)' }} />
+                    <ArrowRight className="w-3.5 h-3.5" style={{ color: 'var(--sp-on-surface-variant)' }} />
+                  </div>
+                  <div className="text-xs font-medium" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                    Haftalık Plan
+                  </div>
+                  <div className="text-lg font-bold font-display tabular-nums" style={{ color: 'var(--sp-on-surface)' }}>
+                    {activeWeeklyPlan ? `${completedCount} / ${planTasks.length} adım` : 'Plan yok'}
+                  </div>
+                  {activeWeeklyPlan && (
+                    <div className="text-[11px] truncate" style={{ color: 'var(--sp-primary)' }}>
+                      {activeWeeklyPlan.focusArea}
+                    </div>
+                  )}
+                </button>
+
                 {activeWeeklyPlan && (
-                  <div className="text-[11px] truncate" style={{ color: 'var(--sp-primary)' }}>
-                    {activeWeeklyPlan.focusArea}
+                  <div className="pt-2.5 border-t" style={{ borderColor: 'var(--sp-outline)' }}>
+                    <button
+                      type="button"
+                      onClick={onOpenPlanReview}
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-opacity hover:opacity-90"
+                      style={{
+                        backgroundColor: 'var(--sp-primary-container)',
+                        color: 'var(--sp-on-primary-container)',
+                      }}
+                    >
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>Planı Bitir</span>
+                    </button>
                   </div>
                 )}
-              </button>
+              </div>
 
               <button
                 type="button"
                 onClick={() => onOpenScreen('digital_balance')}
-                className="rounded-[20px] p-4 border text-left transition-colors cursor-pointer hover:opacity-90 space-y-1.5"
+                className="rounded-[20px] p-4 border text-left transition-colors cursor-pointer hover:opacity-90 flex flex-col justify-between gap-3"
                 style={{
                   backgroundColor: 'var(--sp-surface)',
                   borderColor: 'var(--sp-outline)',
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <Smartphone className="w-4 h-4" style={{ color: SCREEN_TIME_COLOR }} />
-                  <ArrowRight className="w-3.5 h-3.5" style={{ color: 'var(--sp-on-surface-variant)' }} />
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Smartphone className="w-4 h-4" style={{ color: SCREEN_TIME_COLOR }} />
+                    <ArrowRight className="w-3.5 h-3.5" style={{ color: 'var(--sp-on-surface-variant)' }} />
+                  </div>
+                  <div className="text-xs font-medium" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                    Günlük Ekran
+                  </div>
+                  <div className="text-lg font-bold font-display tabular-nums" style={{ color: SCREEN_TIME_COLOR }}>
+                    {displayScreenHours !== null ? `${displayScreenHours.toFixed(1)} sa` : '—'}
+                  </div>
                 </div>
-                <div className="text-xs font-medium" style={{ color: 'var(--sp-on-surface-variant)' }}>
-                  Günlük Ekran
-                </div>
-                <div className="text-lg font-bold font-display tabular-nums" style={{ color: SCREEN_TIME_COLOR }}>
-                  {displayScreenHours !== null ? `${displayScreenHours.toFixed(1)} sa` : '—'}
-                </div>
-                <div className="text-[11px] truncate" style={{ color: 'var(--sp-on-surface-variant)' }}>
+                <div className="text-[11px] truncate pt-2.5 border-t" style={{ color: 'var(--sp-on-surface-variant)', borderColor: 'var(--sp-outline)' }}>
                   Dijital Dengeye Git
                 </div>
               </button>
@@ -461,11 +495,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <div className="flex gap-2.5">
                   <button
                     type="button"
-                    onClick={() => onNavigateTab('weekly_plan')}
+                    onClick={onOpenPlanReview}
                     className="flex-1 min-h-[42px] px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap cursor-pointer"
                     style={{ borderColor: 'var(--sp-outline)', color: 'var(--sp-on-surface)' }}
                   >
-                    Planı Değerlendir
+                    Planı Bitir
                   </button>
                   <button
                     type="button"

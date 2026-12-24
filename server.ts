@@ -978,6 +978,19 @@ app.post('/api/ai/weekly-plan', async (req, res) => {
   const easyTasksSummary = String(req.body?.easyTasksSummary ?? '');
   const hardTasksSummary = String(req.body?.hardTasksSummary ?? '');
   const challengeReasons = String(req.body?.challengeReasons ?? '');
+  const nextWeekGoal = String(req.body?.nextWeekGoal ?? '').trim().slice(0, 600);
+  const avoidTopics = String(req.body?.avoidTopics ?? '').trim().slice(0, 600);
+  const digitalBalanceFocus = String(req.body?.digitalBalanceFocus ?? '').trim().slice(0, 200);
+  const rawScreenGoal = Number(req.body?.screenTimeGoalHours);
+  const screenTimeGoalHours =
+    Number.isFinite(rawScreenGoal) && rawScreenGoal > 0 && rawScreenGoal <= 24
+      ? Number(rawScreenGoal.toFixed(1))
+      : null;
+  const rawCurrentScreen = Number(req.body?.currentScreenHours);
+  const currentScreenHours =
+    Number.isFinite(rawCurrentScreen) && rawCurrentScreen >= 0 && rawCurrentScreen <= 24
+      ? Number(rawCurrentScreen.toFixed(1))
+      : null;
   const userLearningContext = parseLearningContextText(req.body?.userLearningContext);
   const learningDataPointsUsed = Math.max(0, Math.round(Number(req.body?.learningDataPointsUsed ?? 0) || 0));
 
@@ -1002,6 +1015,14 @@ app.post('/api/ai/weekly-plan', async (req, res) => {
   const categoryHint = preferredCategory?.trim()
     ? `Kullanıcı özellikle '${preferredCategory}' türündeki adımların kendisine daha iyi geldiğini belirtti; yeni haftada bu türe hafifçe biraz daha fazla yer ver.`
     : 'Kategorileri dengeli dağıt.';
+
+  const digitalBalanceSummary = [
+    currentScreenHours !== null ? `Mevcut günlük ekran ortalaması: ${currentScreenHours} saat.` : null,
+    screenTimeGoalHours !== null ? `Sonraki hafta günlük ekran hedefi: ${screenTimeGoalHours} saat.` : null,
+    digitalBalanceFocus ? `Dijital denge isteği: "${digitalBalanceFocus}".` : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   const responseSchema = {
     type: Type.OBJECT,
@@ -1036,17 +1057,23 @@ Güncel Yalnızlık Skoru: ${score} / 100 (0 = en düşük yalnızlık, 100 = en
 Durum Değişim Trendi: ${trendSummary}
 Kullanıcı Tercihleri / Zorluk Yönlendirmesi: "${userPreferences.trim() || 'Genel sosyal denge'}"
 Tercih Edilen Adım Türü İpucu: ${categoryHint}
+Kullanıcının Sonraki Hafta İçin Özel Hedefi: "${nextWeekGoal || 'Özel bir hedef yazılmadı; sosyal dengeye odaklan.'}"
+Kullanıcının Sonraki Hafta KAÇINMAK İstediği Konular / Görev Türleri: "${avoidTopics || 'Belirtilmedi.'}"
+Dijital Denge & Ekran Süresi Hedefi: ${digitalBalanceSummary || 'Özel bir ekran hedefi belirtilmedi.'}
 Önceki Hafta Değerlendirmesi: "${previousReview || 'İlk hafta başlangıcı'}"
 Kullanıcının Yapmakta Zorlanmadığı (Rahat Bulduğu) Görevler: ${easyTasksSummary || 'Özel olarak işaretlenmedi.'}
 Kullanıcının Zorlandığı Görevler: ${hardTasksSummary || 'Zorlanılan görev işaretlenmedi.'}
 Zorlanma Nedenleri: ${challengeReasons || 'Belirtilmedi.'}
 Geçen Hafta Tamamlanan Görevler ve Kullanıcı Notları:
 ${completedTasksSummary || 'Henüz tamamlanmış görev kaydı yok.'}
-Geçen Hafta Tamamlanamayan / Atlanan Görevler:
+Geçen Hafta Tamamlanamayan / Atlanan Görevler ve Kullanıcı Notları:
 ${uncompletedTasksSummary || 'Tamamlanmayan görev yok.'}
 
 ${userLearningContext ? `${userLearningContext}\n\n` : ''}${noveltyRule ? `${noveltyRule}\n\n` : ''}KİŞİYE ÖZEL ALGORİTMA & ADAPTASYON KURALLARI:
 - "KİŞİYE ÖZEL ÖĞRENME DOSYASI"ndaki çok haftalı eğilimleri, kategori başarı oranlarını, aksayan günleri, görev yansıma notlarını ve önceki öğrenmeleri doğrudan planına yansıt.
+- Kullanıcının "Sonraki Hafta İçin Özel Hedefi" varsa haftalık ana amacı (mainGoal) ve en az 2-3 günlük mikro-adımı bu hedefe ulaşmayı kolaylaştıracak şekilde doğrudan kurgula.
+- Kullanıcının "KAÇINMAK İstediği Konular / Görev Türleri" varsa bunlara KESİNLİKLE saygı göster; kaçınılması istenen ortam, kanal veya eylem türlerini yeni haftanın görevlerine koyma.
+- Dijital Denge & Ekran Süresi Hedefi belirtilmişse (ör. ekran süresini azaltma veya akşam ekransız mola), "Dijital Detoks" veya ilgili adımları tam bu hedefe uyumlu kurgula; kullanıcı özel odak gerekmediğini belirttiyse ağır dijital detoks adımları dayatma.
 - Kullanıcının zorlanmadığı görev türlerini ve olumlu deneyimlerini baz alarak güven verici devam adımları öner, ancak önceki haftalarda zaten tamamladığı adımların çok benzerlerini (gerekli olmadığı sürece) tekrar etme; yenilik ve tazelik sun.
 - Kullanıcının zorlandığı görevleri birebir tekrarlama; zorlanma nedenine ("zaman", "enerji", "çekinme", "büyük adım") göre bunları çok daha kısa, nazik ve ulaşılabilir alternatiflere dönüştür.
 - Hafta sonu anketindeki zorluk ve adım türü tercihine hafifçe uyum sağla ancak sağlıklı çeşitliliği koru.
@@ -1057,7 +1084,7 @@ GEREKSİNİMLER:
 2. Odak Alanı (focusArea): "Sosyal Bağlar", "Dijital Farkındalık", "İçten İletişim" veya "Yeni Adımlar".
 3. 7 Günlük Görevler (tasks): 1. Günden 7. Güne sıralı, zorlayıcı olmayan, gerçekçi 7 mikro eylem.
    Her görev için dayNumber (1-7), dayLabel ("1. Gün".."7. Gün"), title, 1-2 cümlelik açıklayıcı description ve category ("Sosyal", "Dijital Detoks", "Aktivite", "İlk Adım") belirle.
-4. Öğrenilen Kullanıcı Belleği (learnedProfile): Bu anket, geçmiş görev yansımaları ve çok haftalı davranış verileriyle güncellenen kalıcı öğrenme özetini (personaSummary, preferredRhythm, adaptationRule, effectiveStrategies[2-4], watchouts[1-4]) döndür.`;
+4. Öğrenilen Kullanıcı Belleği (learnedProfile): Bu anket, geçmiş görev yansımaları, sonraki hafta hedefi, kaçınılacak konular, dijital denge tercihi ve çok haftalı davranış verileriyle güncellenen kalıcı öğrenme özetini (personaSummary, preferredRhythm, adaptationRule, effectiveStrategies[2-4], watchouts[1-4]) döndür.`;
 
     const rawText = await callStructuredModel(ai, prompt, responseSchema);
     const json = JSON.parse(cleanJson(rawText));

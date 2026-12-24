@@ -9,6 +9,7 @@ import { CheckInScreen } from './screens/CheckInScreen';
 import { DigitalBalanceScreen } from './screens/DigitalBalanceScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
 import { HomeScreen } from './screens/HomeScreen';
+import { PlanReviewScreen } from './screens/PlanReviewScreen';
 import { ResultDetailScreen } from './screens/ResultDetailScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { StatsScreen } from './screens/StatsScreen';
@@ -19,6 +20,7 @@ type ScreenKey =
   | 'weekly_plan'
   | 'stats'
   | 'checkin'
+  | 'plan_review'
   | 'result'
   | 'settings'
   | 'history'
@@ -157,6 +159,10 @@ const AppShell: React.FC = () => {
             onStartCheckIn={() => setCurrentScreen('checkin')}
             onOpenResult={(id) => openResult(id, 'home')}
             onNavigateTab={(tab) => setCurrentScreen(tab)}
+            onOpenPlanReview={() => {
+              setReturnScreen('home');
+              setCurrentScreen('plan_review');
+            }}
             onOpenScreen={(scr) => {
               setReturnScreen('home');
               setCurrentScreen(scr);
@@ -165,7 +171,13 @@ const AppShell: React.FC = () => {
         )}
 
         {currentScreen === 'weekly_plan' && (
-          <WeeklyPlanScreen onStartCheckIn={() => setCurrentScreen('checkin')} />
+          <WeeklyPlanScreen
+            onStartCheckIn={() => setCurrentScreen('checkin')}
+            onOpenPlanReview={() => {
+              setReturnScreen('weekly_plan');
+              setCurrentScreen('plan_review');
+            }}
+          />
         )}
 
         {currentScreen === 'stats' && (
@@ -176,6 +188,14 @@ const AppShell: React.FC = () => {
           <CheckInScreen
             onBack={() => setCurrentScreen('home')}
             onComplete={(id) => openResult(id, 'home')}
+          />
+        )}
+
+        {currentScreen === 'plan_review' && (
+          <PlanReviewScreen
+            onBack={() => setCurrentScreen(returnScreen === 'plan_review' ? 'home' : returnScreen)}
+            onComplete={() => setCurrentScreen('weekly_plan')}
+            onStartCheckIn={() => setCurrentScreen('checkin')}
           />
         )}
 

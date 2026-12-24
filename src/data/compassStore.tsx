@@ -226,7 +226,12 @@ function summarizeTaskHistory(tasks: WeeklyTaskEntity[]): { completed: string; u
   const uncompleted =
     undone.length === 0
       ? 'Tüm görevler tamamlandı.'
-      : undone.map((t) => `- [${t.category}] ${t.title}`).join('\n');
+      : undone
+          .map((t) => {
+            const note = t.userReflection.trim() ? ` [Kullanıcı Notu: "${t.userReflection}"]` : '';
+            return `- [${t.category}] ${t.title}${note}`;
+          })
+          .join('\n');
 
   return { completed, uncompleted };
 }
@@ -362,6 +367,10 @@ interface CompassContextValue {
     easyTaskIds?: number[];
     hardTaskIds?: number[];
     challengeReasons?: string[];
+    nextWeekGoal?: string | null;
+    avoidTopics?: string | null;
+    screenTimeGoalHours?: number | null;
+    digitalBalanceFocus?: string | null;
   }) => Promise<WeeklyPlanEntity | null>;
   deleteCheckIn: (id: number) => void;
   clearAllUserData: () => void;
@@ -691,6 +700,12 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
         socialChangeLabel: String(d.socialChangeLabel ?? ''),
         socialChangeNote: String(d.socialChangeNote ?? ''),
         nextWeekGoal: String(d.nextWeekGoal ?? ''),
+        avoidTopics: typeof d.avoidTopics === 'string' ? d.avoidTopics : '',
+        screenTimeGoalHours:
+          typeof d.screenTimeGoalHours === 'number' && Number.isFinite(d.screenTimeGoalHours)
+            ? d.screenTimeGoalHours
+            : null,
+        digitalBalanceFocus: typeof d.digitalBalanceFocus === 'string' ? d.digitalBalanceFocus : '',
         aiReviewSummary: String(d.aiReviewSummary ?? ''),
         isDemo: Boolean(d.isDemo),
         createdAt: Number(d.createdAtMs ?? 0),
@@ -1088,8 +1103,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const saveWeeklyTaskReflection = useCallback((taskId: number, reflection: string) => {
     const trimmed = clampStr(reflection, 1500, '');
-    const isCompleted = trimmed.length > 0;
-    const completedAt = isCompleted ? Date.now() : null;
     setDbState((prev) => ({
       ...prev,
       weeklyTasks: prev.weeklyTasks.map((t) =>
@@ -1097,8 +1110,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ? {
               ...t,
               userReflection: trimmed,
-              isCompleted,
-              completedAt,
             }
           : t
       ),
@@ -1109,8 +1120,6 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const taskPath = `users/${uid}/weeklyTasks/${taskId}`;
       void updateDoc(doc(db, 'users', uid, 'weeklyTasks', String(taskId)), {
         userReflection: trimmed,
-        isCompleted,
-        completedAt,
         updatedAt: serverTimestamp(),
       }).catch((err) => handleFirestoreError(err, OperationType.UPDATE, taskPath));
     }
@@ -1455,6 +1464,10 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
       easyTaskIds = [],
       hardTaskIds = [],
       challengeReasons = [],
+      nextWeekGoal = null,
+      avoidTopics = null,
+      screenTimeGoalHours = null,
+      digitalBalanceFocus = null,
     }: {
       planId: number;
       feedbackOption: string | null;
@@ -1463,6 +1476,10 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
       easyTaskIds?: number[];
       hardTaskIds?: number[];
       challengeReasons?: string[];
+      nextWeekGoal?: string | null;
+      avoidTopics?: string | null;
+      screenTimeGoalHours?: number | null;
+      digitalBalanceFocus?: string | null;
     }): Promise<WeeklyPlanEntity | null> => {
       if (isAnalyzing) return null;
       setIsAnalyzing(true);
@@ -1474,6 +1491,7 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const recentCheckIns = [...dbState.checkIns].sort((a, b) => b.timestamp - a.timestamp);
         const pureLonelinessScore = recentCheckIns[0]?.score ?? 50;
         const previousScore = recentCheckIns[1]?.score ?? null;
+        const currentScreenHours = trackedScreenHours ?? recentCheckIns[0]?.screenHours ?? null;
 
         const prevTasks = dbState.weeklyTasks.filter((t) => t.planId === planId);
         const { completed: completedTasksSummary, uncompleted: uncompletedTasksSummary } =
@@ -1485,6 +1503,13 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const easySummary = easyTasks.map((t) => `[${t.category}] ${t.title}`).join('; ');
         const hardSummary = hardTasks.map((t) => `[${t.category}] ${t.title}`).join('; ');
         const reasonsText = challengeReasons.join(', ');
+        const cleanNextWeekGoal = (nextWeekGoal ?? '').trim();
+        const cleanAvoidTopics = (avoidTopics ?? '').trim();
+        const cleanDigitalFocus = (digitalBalanceFocus ?? '').trim();
+        const cleanScreenGoal =
+          typeof screenTimeGoalHours === 'number' && Number.isFinite(screenTimeGoalHours)
+            ? Number(clampNum(screenTimeGoalHours, 0.5, 16, 3.5).toFixed(1))
+            : null;
 
         let difficultyGuidance =
           feedbackOption === 'Kolaydı, rahatlıkla tamamladım.' || feedbackOption === 'Çok kolaydı'
@@ -1498,6 +1523,10 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
             : 'Standart dengeli ve uygulanabilir mikro-adımlarla devam et.';
 
         if (preferredCategory?.trim()) difficultyGuidance += ` Tercih edilen adım türü: ${preferredCategory}.`;
+        if (cleanNextWeekGoal) difficultyGuidance += ` Sonraki hafta hedefi: ${cleanNextWeekGoal}.`;
+        if (cleanAvoidTopics) difficultyGuidance += ` Kaçınılacak konular: ${cleanAvoidTopics}.`;
+        if (cleanScreenGoal !== null) difficultyGuidance += ` Günlük ekran süresi hedefi: ${cleanScreenGoal} saat.`;
+        if (cleanDigitalFocus) difficultyGuidance += ` Dijital denge tercihi: ${cleanDigitalFocus}.`;
         if (easySummary) difficultyGuidance += ` Rahat yapılan görevler: ${easySummary}.`;
         if (hardSummary) difficultyGuidance += ` Zorlanılan görevler: ${hardSummary}.`;
         if (reasonsText) difficultyGuidance += ` Zorlanma nedeni: ${reasonsText}.`;
@@ -1527,6 +1556,11 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
             challengeReasons: reasonsText,
             easyCategories: easyTasks.map((t) => t.category),
             hardCategories: hardTasks.map((t) => t.category),
+            nextWeekGoal: cleanNextWeekGoal,
+            avoidTopics: cleanAvoidTopics,
+            screenTimeGoalHours: cleanScreenGoal,
+            currentScreenHours,
+            digitalBalanceFocus: cleanDigitalFocus,
             userLearningContext: learningContext,
             learningDataPointsUsed: userLearningModelRef.current.dataPointsUsed,
             aiLearnedProfile: aiLearnedProfileRef.current,
@@ -1574,9 +1608,12 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
           challengeReasons: clampStr(reasonsText, 500, ''),
           socialChangeLabel: clampStr(feedbackOption || 'İsteğe bağlı atlandı', 200, ''),
           socialChangeNote: clampStr(optionalNote ?? '', 1500, ''),
-          nextWeekGoal: clampStr(difficultyGuidance, 1500, ''),
+          nextWeekGoal: clampStr(cleanNextWeekGoal || difficultyGuidance, 1500, ''),
+          avoidTopics: clampStr(cleanAvoidTopics, 600, ''),
+          screenTimeGoalHours: cleanScreenGoal,
+          digitalBalanceFocus: clampStr(cleanDigitalFocus, 200, ''),
           aiReviewSummary:
-            'Haftalık görev anketi kaydedildi. Yeni haftalık plan yanıtlarına göre hafifçe uyarlandı.',
+            'Haftalık değerlendirme kaydedildi. Yeni 7 günlük planın hedeflerine, kaçınmak istediğin konulara ve dijital denge tercihine göre uyarlandı.',
           isDemo: false,
           createdAt: now,
         };
@@ -1675,7 +1712,14 @@ export const CompassProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setIsAnalyzing(false);
       }
     },
-    [dbState.checkIns, dbState.nextId, dbState.weeklyPlans, dbState.weeklyTasks, isAnalyzing]
+    [
+      dbState.checkIns,
+      dbState.nextId,
+      dbState.weeklyPlans,
+      dbState.weeklyTasks,
+      isAnalyzing,
+      trackedScreenHours,
+    ]
   );
 
   const deleteCheckIn = useCallback((id: number) => {

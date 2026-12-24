@@ -182,6 +182,9 @@ test('computeUserLearningModel detects improving trend, screen sensitivity, cate
       socialChangeLabel: 'Faydalıydı',
       socialChangeNote: 'Sabahları kısa sohbet çok iyi çalışıyor ama akşamları ekran bırakmak zor.',
       nextWeekGoal: 'Sabah rutinini korumak',
+      avoidTopics: 'Kalabalık ortamlar, ani telefon görüşmesi',
+      screenTimeGoalHours: 3.5,
+      digitalBalanceFocus: 'Yatmadan önce ekransız mola',
       aiReviewSummary: 'Özet',
       createdAt: baseTs + 35 * DAY_MS,
     },
@@ -209,6 +212,9 @@ test('computeUserLearningModel detects improving trend, screen sensitivity, cate
   assert.ok(model.frictionCategories.includes('Dijital Detoks'));
   assert.equal(model.topChallengeReasons[0].reason, 'Zamanım olmadı');
   assert.equal(model.recentReflections.length, 3);
+  assert.equal(model.reviewHighlights[0].avoidTopics, 'Kalabalık ortamlar, ani telefon görüşmesi');
+  assert.equal(model.reviewHighlights[0].screenTimeGoalHours, 3.5);
+  assert.equal(model.reviewHighlights[0].digitalBalanceFocus, 'Yatmadan önce ekransız mola');
 
   const aiMemory = sanitizeAiLearnedProfile({
     personaSummary: 'Kullanıcı sabahları kısa sesli temaslardan enerji alıyor.',
@@ -225,6 +231,9 @@ test('computeUserLearningModel detects improving trend, screen sensitivity, cate
   assert.match(promptDossier, /Sosyal/);
   assert.match(promptDossier, /Dijital Detoks/);
   assert.match(promptDossier, /Anneme yazdım, mutlu oldum\./);
+  assert.match(promptDossier, /Kalabalık ortamlar, ani telefon görüşmesi/);
+  assert.match(promptDossier, /EkranHedefi=3\.5sa/);
+  assert.match(promptDossier, /Yatmadan önce ekransız mola/);
   assert.match(promptDossier, /YAPAY ZEKANIN ÖNCEKİ ÖĞRENMELERİ/);
 });
 

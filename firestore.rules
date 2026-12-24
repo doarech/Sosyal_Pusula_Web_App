@@ -190,6 +190,7 @@ service cloud.firestore {
           'id', 'ownerId', 'planId', 'weekString', 'emotionalRating',
           'helpfulTasksSummary', 'challengingTasksSummary', 'challengeReasons',
           'socialChangeLabel', 'socialChangeNote', 'nextWeekGoal',
+          'avoidTopics', 'screenTimeGoalHours', 'digitalBalanceFocus',
           'aiReviewSummary', 'isDemo', 'createdAtMs', 'createdAt'
         ]) &&
         data.id is int && data.id >= 1 &&
@@ -203,6 +204,9 @@ service cloud.firestore {
         data.socialChangeLabel is string && data.socialChangeLabel.size() <= 200 &&
         data.socialChangeNote is string && data.socialChangeNote.size() <= 1500 &&
         data.nextWeekGoal is string && data.nextWeekGoal.size() <= 1500 &&
+        (!('avoidTopics' in data) || (data.avoidTopics is string && data.avoidTopics.size() <= 600)) &&
+        (!('screenTimeGoalHours' in data) || data.screenTimeGoalHours == null || (data.screenTimeGoalHours is number && data.screenTimeGoalHours >= 0 && data.screenTimeGoalHours <= 24)) &&
+        (!('digitalBalanceFocus' in data) || (data.digitalBalanceFocus is string && data.digitalBalanceFocus.size() <= 200)) &&
         data.aiReviewSummary is string && data.aiReviewSummary.size() <= 1500 &&
         data.isDemo is bool &&
         data.createdAtMs is number && data.createdAtMs >= 0 &&

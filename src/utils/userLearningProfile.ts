@@ -51,6 +51,9 @@ export interface ReviewVoiceHighlight {
   challengeReasons: string;
   socialChangeNote: string;
   nextWeekGoal: string;
+  avoidTopics: string;
+  screenTimeGoalHours: number | null;
+  digitalBalanceFocus: string;
 }
 
 export interface BehavioralUserModel {
@@ -617,6 +620,12 @@ export function computeUserLearningModel(input: BuildUserLearningModelInput): Be
       challengeReasons: r.challengeReasons.trim().slice(0, 180),
       socialChangeNote: r.socialChangeNote.trim().slice(0, 280),
       nextWeekGoal: r.nextWeekGoal.trim().slice(0, 280),
+      avoidTopics: (r.avoidTopics ?? '').trim().slice(0, 240),
+      screenTimeGoalHours:
+        typeof r.screenTimeGoalHours === 'number' && Number.isFinite(r.screenTimeGoalHours)
+          ? Number(clampRange(r.screenTimeGoalHours, 0, 24).toFixed(1))
+          : null,
+      digitalBalanceFocus: (r.digitalBalanceFocus ?? '').trim().slice(0, 160),
     }));
 
   const recentSummaryThemes = [...checkInsChrono]
@@ -773,10 +782,15 @@ export function formatLearningContextForPrompt(
     lines.push(
       `- Hafta Sonu Anket Sesleri:\n${model.reviewHighlights
         .slice(0, 4)
-        .map(
-          (rv) =>
-            `  * ${rv.weekString} (Uyum ${rv.emotionalRating}/5): Rahat="${rv.helpfulTasksSummary || '-'}", Zor="${rv.challengingTasksSummary || '-'}", Not="${rv.socialChangeNote || '-'}"`
-        )
+        .map((rv) => {
+          const extras: string[] = [];
+          if (rv.nextWeekGoal) extras.push(`Hedef="${rv.nextWeekGoal}"`);
+          if (rv.avoidTopics) extras.push(`Kaçınılacak="${rv.avoidTopics}"`);
+          if (rv.screenTimeGoalHours !== null) extras.push(`EkranHedefi=${rv.screenTimeGoalHours}sa`);
+          if (rv.digitalBalanceFocus) extras.push(`DijitalDenge="${rv.digitalBalanceFocus}"`);
+          const extraStr = extras.length > 0 ? `, ${extras.join(', ')}` : '';
+          return `  * ${rv.weekString} (Uyum ${rv.emotionalRating}/5): Rahat="${rv.helpfulTasksSummary || '-'}", Zor="${rv.challengingTasksSummary || '-'}", Not="${rv.socialChangeNote || '-'}"${extraStr}`;
+        })
         .join('\n')}`
     );
   }

@@ -27,5 +27,8 @@ test('firestore.rules exists and enforces all Eight Pillars', () => {
   assert.match(rules, /resource\.data\.ownerId == request\.auth\.uid/);
   assert.match(rules, /data\.askedQuestions\.size\(\) <= 40/);
   assert.match(rules, /function isValidLearnedProfile\(lp\)/);
+  assert.match(rules, /data\.avoidTopics is string && data\.avoidTopics\.size\(\) <= 600/);
+  assert.match(rules, /data\.screenTimeGoalHours is number && data\.screenTimeGoalHours >= 0 && data\.screenTimeGoalHours <= 24/);
+  assert.match(rules, /data\.digitalBalanceFocus is string && data\.digitalBalanceFocus\.size\(\) <= 200/);
 });
 

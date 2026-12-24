@@ -104,6 +104,11 @@ export function sanitizeWeeklyTaskForCloud(t: WeeklyTaskEntity, uid: string) {
 }
 
 export function sanitizeWeeklyReviewForCloud(r: WeeklyReviewEntity, uid: string) {
+  const rawGoalHours =
+    typeof r.screenTimeGoalHours === 'number' && Number.isFinite(r.screenTimeGoalHours)
+      ? Number(clampNum(r.screenTimeGoalHours, 0, 24, 3.5).toFixed(1))
+      : null;
+
   return {
     id: Math.max(1, Math.round(r.id)),
     ownerId: uid,
@@ -116,6 +121,9 @@ export function sanitizeWeeklyReviewForCloud(r: WeeklyReviewEntity, uid: string)
     socialChangeLabel: clampStr(r.socialChangeLabel, 200, ''),
     socialChangeNote: clampStr(r.socialChangeNote, 1500, ''),
     nextWeekGoal: clampStr(r.nextWeekGoal, 1500, ''),
+    avoidTopics: clampStr(r.avoidTopics ?? '', 600, ''),
+    screenTimeGoalHours: rawGoalHours,
+    digitalBalanceFocus: clampStr(r.digitalBalanceFocus ?? '', 200, ''),
     aiReviewSummary: clampStr(r.aiReviewSummary, 1500, ''),
     isDemo: Boolean(r.isDemo),
     createdAtMs: Math.max(0, Number(r.createdAt) || Date.now()),
