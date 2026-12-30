@@ -307,8 +307,13 @@ function positiveInt(value: string | undefined, fallback: number, max: number): 
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
 }
+// Capacity pilot defaults to the existing Flash-Lite model. Hydrogen remains
+// available for quality comparison; do not silently switch models on quota.
+const aiModel = process.env.AI_PRIMARY_MODEL === 'gemini-4-hydrogen'
+  ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
+const aiThinking = aiModel === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
 const aiGate = new AiGate({
-  rpm: positiveInt(process.env.AI_REQUESTS_PER_MINUTE, 10, 600),
+  rpm: positiveInt(process.env.AI_REQUESTS_PER_MINUTE, aiModel === 'gemini-4-hydrogen' ? 4 : 10, 600),
   concurrency: positiveInt(process.env.AI_MAX_CONCURRENT, 3, 20),
   queueLimit: positiveInt(process.env.AI_QUEUE_LIMIT, 16, 100),
   waitMs: 25000,
@@ -348,7 +353,7 @@ async function callStructuredModel(
     });
 
   try {
-    return await invoke('gemini-4-hydrogen', ThinkingLevel.LOW);
+    return await invoke(aiModel, aiThinking);
   } catch (err) {
     // A quota or queue refusal is deliberate backpressure: never immediately
     // launch more model calls. Do not retry timeouts or invalid credentials.
@@ -358,7 +363,7 @@ async function callStructuredModel(
     if (!(status === 503 || /\b503\b|unavailable|high demand|overloaded/.test(message) ||
           err instanceof SyntaxError || message.includes('boş yanıt'))) throw err;
     await new Promise(resolve => setTimeout(resolve, 1500 + Math.random() * 1000));
-    return invoke('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL);
+    return invoke(aiModel, aiThinking);
   }
 }
 
