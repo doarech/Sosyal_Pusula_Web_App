@@ -1,4 +1,5 @@
 import express from 'express';
+import { AiGate, AiBusyError, isQuotaError } from './server/aiGate.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -300,83 +301,76 @@ function parseGeneratedQuestionsJson(rawJson: string): DynamicQuestion[] {
   return list.slice(0, 5);
 }
 
-async function generateWithTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms);
-  });
-  try {
-    return await Promise.race([promise, timeout]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+// Limits apply to this server process only. Set from the actual AI Studio
+// project quota before opening enrolment; these are conservative defaults.
+function positiveInt(value: string | undefined, fallback: number, max: number): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
 }
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const aiGate = new AiGate({
+  rpm: positiveInt(process.env.AI_REQUESTS_PER_MINUTE, 10, 600),
+  concurrency: positiveInt(process.env.AI_MAX_CONCURRENT, 3, 20),
+  queueLimit: positiveInt(process.env.AI_QUEUE_LIMIT, 16, 100),
+  waitMs: 25000,
+  cooldownMs: 60000,
+});
 
 async function callStructuredModel(
   ai: GoogleGenAI,
   prompt: string,
   responseSchema: Record<string, unknown>
 ): Promise<string> {
-  const invoke = async (model: string, thinkingLevel: ThinkingLevel, timeoutMs: number): Promise<string> => {
-    const res = await generateWithTimeout(
-      ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema,
-          thinkingConfig: { thinkingLevel },
-        },
-      }),
-      timeoutMs
-    );
-    const text = res.text ?? '';
-    if (!text.trim()) {
-      throw new Error('Yapay zeka boş yanıt döndürdü.');
-    }
-    JSON.parse(cleanJson(text));
-    return text;
-  };
+  const invoke = (model: string, thinkingLevel: ThinkingLevel): Promise<string> =>
+    aiGate.run(async () => {
+      try {
+        const res = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema,
+            thinkingConfig: { thinkingLevel },
+            httpOptions: { timeout: 45000, retryOptions: { attempts: 1 } },
+            automaticContinuation: false,
+          },
+        });
+        const text = res.text ?? '';
+        if (!text.trim()) throw new Error('Yapay zeka boş yanıt döndürdü.');
+        JSON.parse(cleanJson(text));
+        return text;
+      } catch (err) {
+        if (isQuotaError(err)) {
+          aiGate.pause();
+          throw new AiBusyError(aiGate.retrySeconds());
+        }
+        throw err;
+      }
+    });
 
-  const attempts: Array<{ model: string; thinkingLevel: ThinkingLevel; timeoutMs: number; delayBeforeMs: number }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, timeoutMs: 45000, delayBeforeMs: 0 },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 45000, delayBeforeMs: 750 },
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, timeoutMs: 45000, delayBeforeMs: 1500 },
-    { model: 'gemini-3.1-flash-lite', thinkingLevel: ThinkingLevel.MINIMAL, timeoutMs: 45000, delayBeforeMs: 2500 },
-  ];
-
-  let lastErr: unknown = null;
-  for (let i = 0; i < attempts.length; i++) {
-    const attempt = attempts[i];
-    if (attempt.delayBeforeMs > 0) {
-      await sleep(attempt.delayBeforeMs);
-    }
-    try {
-      return await invoke(attempt.model, attempt.thinkingLevel, attempt.timeoutMs);
-    } catch (err) {
-      lastErr = err;
-      const msg = (err instanceof Error ? err.message : String(err)).toLocaleLowerCase('en-US');
-      const isAuthError =
-        msg.includes('api_key_invalid') ||
-        msg.includes('api key not valid') ||
-        msg.includes('permission_denied') ||
-        /\b(?:400|401|403)\b/.test(msg);
-      if (isAuthError) throw err;
-      console.warn(
-        `Gemini attempt ${i + 1}/${attempts.length} (${attempt.model}) failed:`,
-        err instanceof Error ? err.message : err
-      );
-    }
+  try {
+    return await invoke('gemini-4-hydrogen', ThinkingLevel.LOW);
+  } catch (err) {
+    // A quota or queue refusal is deliberate backpressure: never immediately
+    // launch more model calls. Do not retry timeouts or invalid credentials.
+    if (err instanceof AiBusyError) throw err;
+    const message = String(err instanceof Error ? err.message : err).toLowerCase();
+    const status = Number((err as { status?: unknown })?.status);
+    if (!(status === 503 || /\b503\b|unavailable|high demand|overloaded/.test(message) ||
+          err instanceof SyntaxError || message.includes('boş yanıt'))) throw err;
+    await new Promise(resolve => setTimeout(resolve, 1500 + Math.random() * 1000));
+    return invoke('gemini-3.1-flash-lite', ThinkingLevel.MINIMAL);
   }
-
-  throw lastErr instanceof Error ? lastErr : new Error('Yapay zeka yanıt üretemedi.');
 }
 
 function sendAiError(res: express.Response, err: unknown, defaultMessage: string) {
+  if (err instanceof AiBusyError) {
+    res.set('Retry-After', String(err.retryAfterSeconds));
+    res.status(429).json({
+      error: 'Şu anda çok sayıda kişi değerlendirme yapıyor veya yapay zekâ kotası dolu. Yanıtlarını koruyup yaklaşık 1 dakika sonra tekrar dene. Günlük kota dolduysa daha sonra denemen gerekebilir.',
+      retryAfterSeconds: err.retryAfterSeconds,
+    });
+    return;
+  }
   const rawMessage = err instanceof Error ? err.message : String(err ?? '');
   const lower = rawMessage.toLocaleLowerCase('en-US');
 
@@ -401,6 +395,7 @@ function sendAiError(res: express.Response, err: unknown, defaultMessage: string
     lower.includes('too many requests') ||
     /\b429\b/.test(lower)
   ) {
+    res.set('Retry-After', '60');
     res.status(429).json({
       error: 'Gemini API kullanım kotası veya hız sınırı aşıldı. Lütfen kısa bir süre bekleyip tekrar dene.',
     });
@@ -427,7 +422,7 @@ function sendAiError(res: express.Response, err: unknown, defaultMessage: string
   }
 
   res.status(500).json({
-    error: rawMessage ? `${defaultMessage} (${rawMessage})` : defaultMessage,
+    error: defaultMessage,
   });
 }
 
