@@ -1,5 +1,6 @@
 import express from 'express';
-import { AiGate, AiBusyError, isQuotaError } from './server/aiGate.mjs';
+import { AiBusyError } from './server/aiGate.mjs';
+import { AiModelRouter, AiDailyQuotaError } from './server/aiRouter.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -307,17 +308,25 @@ function positiveInt(value: string | undefined, fallback: number, max: number): 
   const n = Number(value);
   return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
 }
-// Capacity pilot defaults to the existing Flash-Lite model. Hydrogen remains
-// available for quality comparison; do not silently switch models on quota.
-const aiModel = process.env.AI_PRIMARY_MODEL === 'gemini-4-hydrogen'
-  ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite';
-const aiThinking = aiModel === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
-const aiGate = new AiGate({
-  rpm: positiveInt(process.env.AI_REQUESTS_PER_MINUTE, aiModel === 'gemini-4-hydrogen' ? 4 : 10, 600),
-  concurrency: positiveInt(process.env.AI_MAX_CONCURRENT, 3, 20),
-  queueLimit: positiveInt(process.env.AI_QUEUE_LIMIT, 16, 100),
-  waitMs: 25000,
-  cooldownMs: 60000,
+// Arda's selected policy: Hydrogen first, 3.5 Flash-Lite on quota or
+// controlled local congestion. Each model has its own quota and circuit.
+const aiRouter = new AiModelRouter({
+  primary: {
+    model: 'gemini-4-hydrogen',
+    rpd: positiveInt(process.env.AI_HYDROGEN_RPD, 20, 20),
+    gate: {
+      rpm: positiveInt(process.env.AI_HYDROGEN_RPM, 4, 5),
+      concurrency: 2, queueLimit: 2, waitMs: 18000, cooldownMs: 60000,
+    },
+  },
+  fallback: {
+    model: 'gemini-3.5-flash-lite',
+    rpd: positiveInt(process.env.AI_FLASH_LITE_RPD, 500, 500),
+    gate: {
+      rpm: positiveInt(process.env.AI_FLASH_LITE_RPM, 12, 15),
+      concurrency: 3, queueLimit: 16, waitMs: 18000, cooldownMs: 60000,
+    },
+  },
 });
 
 async function callStructuredModel(
@@ -325,53 +334,36 @@ async function callStructuredModel(
   prompt: string,
   responseSchema: Record<string, unknown>
 ): Promise<string> {
-  const invoke = (model: string, thinkingLevel: ThinkingLevel): Promise<string> =>
-    aiGate.run(async () => {
-      try {
-        const res = await ai.models.generateContent({
-          model,
-          contents: prompt,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema,
-            thinkingConfig: { thinkingLevel },
-            httpOptions: { timeout: 45000, retryOptions: { attempts: 1 } },
-            automaticContinuation: false,
-          },
-        });
-        const text = res.text ?? '';
-        if (!text.trim()) throw new Error('Yapay zeka boş yanıt döndürdü.');
-        JSON.parse(cleanJson(text));
-        return text;
-      } catch (err) {
-        if (isQuotaError(err)) {
-          aiGate.pause();
-          throw new AiBusyError(aiGate.retrySeconds());
-        }
-        throw err;
-      }
+  const invoke = async (model: string): Promise<string> => {
+    const res = await ai.models.generateContent({
+      model,
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        httpOptions: { timeout: 30000, retryOptions: { attempts: 1 } },
+        automaticContinuation: false,
+      },
     });
+    const text = res.text ?? '';
+    if (!text.trim()) throw new Error('Yapay zeka boş yanıt döndürdü.');
+    JSON.parse(cleanJson(text));
+    return text;
+  };
 
-  try {
-    return await invoke(aiModel, aiThinking);
-  } catch (err) {
-    // A quota or queue refusal is deliberate backpressure: never immediately
-    // launch more model calls. Do not retry timeouts or invalid credentials.
-    if (err instanceof AiBusyError) throw err;
-    const message = String(err instanceof Error ? err.message : err).toLowerCase();
-    const status = Number((err as { status?: unknown })?.status);
-    if (!(status === 503 || /\b503\b|unavailable|high demand|overloaded/.test(message) ||
-          err instanceof SyntaxError || message.includes('boş yanıt'))) throw err;
-    await new Promise(resolve => setTimeout(resolve, 1500 + Math.random() * 1000));
-    return invoke(aiModel, aiThinking);
-  }
+  // Limit retry chains to one routing pass. If a transient generation error
+  // occurs, the UI preserves the user's answers for an explicit retry.
+  return aiRouter.run(invoke);
 }
 
 function sendAiError(res: express.Response, err: unknown, defaultMessage: string) {
   if (err instanceof AiBusyError) {
     res.set('Retry-After', String(err.retryAfterSeconds));
     res.status(429).json({
-      error: 'Şu anda çok sayıda kişi değerlendirme yapıyor veya yapay zekâ kotası dolu. Yanıtlarını koruyup yaklaşık 1 dakika sonra tekrar dene. Günlük kota dolduysa daha sonra denemen gerekebilir.',
+      error: err instanceof AiDailyQuotaError
+        ? 'Her iki yapay zekâ modelinin günlük kullanım sınırına ulaşıldı. Yanıtların korunuyor. Kota yenilendiğinde tekrar deneyebilirsin.'
+        : 'Şu anda yapay zekâ servisi yoğun. Yanıtların korunuyor; kısa bir süre sonra tekrar dene.',
       retryAfterSeconds: err.retryAfterSeconds,
     });
     return;
